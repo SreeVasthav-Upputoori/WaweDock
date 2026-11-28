@@ -333,3 +333,20 @@ class PoseConsistencyJob(Job):
             results.append((key, outcome))
         ctx.progress(100, "Pose consistency complete")
         return protein, results
+
+
+class CompareRunsJob(Job):
+    def __init__(self, baseline: Path, comparison: Path) -> None:
+        self.baseline = Path(baseline)
+        self.comparison = Path(comparison)
+        self.name = f"Compare docking runs: {self.baseline.name} vs {self.comparison.name}"
+
+    def run(self, ctx: JobContext):
+        from mds.chem.run_comparison import compare_runs
+
+        return compare_runs(
+            self.baseline,
+            self.comparison,
+            check_cancelled=ctx.check_cancelled,
+            progress=ctx.progress,
+        )
