@@ -25,7 +25,7 @@ from mds.jobs import Job, JobRunner
 from mds.jobs.science_jobs import (DockingJob, FetchPdbJob, InteractionJob, LigandPrepOutcome,
                                    PoseConsistencyJob, PrepareLigandsJob, PrepareReceptorJob,
                                    InspectReceptorJob, ContactsJob, SimilarityJob,
-                                   RedockValidationJob)
+                                   RedockValidationJob, OccupancyJob)
 from mds.project import Project
 
 log = logging.getLogger("mds.controller")
@@ -80,6 +80,8 @@ class Controller(QObject):
     pharmacophore_matched = Signal(list)         # [(key, MatchResult), ...]
     consistency_busy = Signal(bool)
     consistency_ready = Signal(str, list)        # reference label, [(key, PoseConsistency), ...]
+    occupancy_busy = Signal(bool)
+    occupancy_ready = Signal(object)
     report = Signal(str, str)                   # title, text
     message = Signal(str)
     error = Signal(str, str)                    # title, text
@@ -113,6 +115,7 @@ class Controller(QObject):
         self._redock_validation_job: int | None = None
         self._interaction_job: int | None = None
         self._consistency_job: int | None = None
+        self._occupancy_job: int | None = None
         self._cached_protein_rdkit = None             # (receptor_pdb path, RDKit Mol)
         self.selection: dict[str, list[dict]] = {}    # object_name -> [{"chain", "resi"}]
         self._repair_revisions = {}
@@ -202,6 +205,12 @@ class Controller(QObject):
         if job_id == self._consistency_job:
             self._consistency_job = None
             self.consistency_busy.emit(False)
+        if job_id == self._occupancy_job:
+            self._occupancy_job = None
+            self.occupancy_busy.emit(False)
+        if job_id == self._occupancy_job:
+            self._occupancy_job = None
+            self.occupancy_busy.emit(False)
         if job_id == self._interaction_job:
             self._interaction_job = None
         self.error.emit(self.runner.name(job_id) + " failed", last)
@@ -721,6 +730,30 @@ class Controller(QObject):
         # already have seen the results by the time it is told the job stopped.
         self.consistency_ready.emit(reference_label, results)
         self.consistency_busy.emit(False)
+
+    def analyze_occupancy(self, source: Path, ligand_resname: str,
+                          ligand_smiles: str = "") -> None:
+        """Analyze interaction occupancy across PDB models or a folder of PDB frames."""
+        if not self._require_chemistry():
+            return
+        source = Path(source)
+        ligand_resname = ligand_resname.strip().upper()
+        if not ligand_resname:
+            self.error.emit("Ligand residue missing", "Enter the ligand residue name, for example LIG.")
+            return
+        if not source.exists():
+            self.error.emit("Trajectory source missing", f"Could not find {source}")
+            return
+        if self._occupancy_job is not None:
+            return
+        self.occupancy_busy.emit(True)
+        job = OccupancyJob(source, ligand_resname, ligand_smiles.strip())
+        self._occupancy_job = self._submit(job, self._occupancy_done)
+
+    def _occupancy_done(self, result: object) -> None:
+        self._occupancy_job = None
+        self.occupancy_ready.emit(result)
+        self.occupancy_busy.emit(False)
 
     # -------------------------------------------------------------- selection
     def set_selection(self, detail: dict, summary: str) -> None:

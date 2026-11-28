@@ -26,6 +26,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args[:1]==['--validate']:
             return _validate(args[1:])
+        if args[:1]==['--occupancy']:
+            return _occupancy(args[1:])
         options={'check_startup':check_startup}
         if require_full: options['require_full']=True
         return _run_gui(arguments,[] if check_startup else args,log_dir,**options)
@@ -113,6 +115,33 @@ def _validate(args: list[str]) -> int:
         print(f'FAILED: {exc}');return 1
     print(json.dumps(result,indent=2))
     return 0 if result['success_top_pose'] else 3
+
+
+def _occupancy(args: list[str]) -> int:
+    """Headless frame interaction-occupancy analysis."""
+    import json
+    from dataclasses import asdict
+    from mds.chem.occupancy import analyze_occupancy, write_occupancy_csv, write_occupancy_json
+    if len(args) not in (3, 4):
+        print("usage: --occupancy <frames.pdb|folder> <LIGAND_RESNAME> <output_dir> [LIGAND_SMILES]")
+        return 2
+    source = Path(args[0])
+    resname = args[1]
+    out = Path(args[2])
+    smiles = args[3] if len(args) == 4 else ""
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        result = analyze_occupancy(source, resname, smiles)
+        write_occupancy_csv(result, out / "occupancy.csv")
+        write_occupancy_json(result, out / "occupancy.json")
+    except Exception as exc:
+        (out / "occupancy_error.txt").write_text(
+            f"{type(exc).__name__}: {exc}", encoding="utf-8"
+        )
+        print(f"FAILED: {exc}")
+        return 1
+    print(json.dumps(asdict(result), indent=2))
+    return 0
 
 
 if __name__=='__main__':

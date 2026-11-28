@@ -183,6 +183,32 @@ class DockingJob(Job):
             raise
 
 
+class OccupancyJob(Job):
+    """Analyze protein-ligand interaction occupancy across PDB frames."""
+
+    def __init__(self, source: Path, ligand_resname: str, ligand_smiles: str = "") -> None:
+        self.source = Path(source)
+        self.ligand_resname = ligand_resname
+        self.ligand_smiles = ligand_smiles
+        self.name = f"Interaction occupancy ({ligand_resname})"
+
+    def run(self, ctx: JobContext):
+        from mds.chem.occupancy import analyze_occupancy
+
+        def progress(index: int, total: int, message: str) -> None:
+            ctx.check_cancelled()
+            ctx.progress(100 * index / max(1, total), message)
+
+        result = analyze_occupancy(
+            self.source,
+            self.ligand_resname,
+            self.ligand_smiles,
+            progress=progress,
+        )
+        ctx.progress(100, "Interaction occupancy complete")
+        return result
+
+
 class InteractionJob(Job):
     """ProLIF interaction fingerprint + 2D diagram for one docked pose.
 
