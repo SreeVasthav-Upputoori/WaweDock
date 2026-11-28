@@ -354,6 +354,8 @@ class MainWindow(QMainWindow):
               tip="Tanimoto/Morgan fingerprint similarity and clustering of the prepared ligands")
         a.add("analyse.interaction_diagram", "2D Interaction &Diagram", slot=self._show_interactions,
               tip="Protein-ligand interaction fingerprint (ProLIF) for the selected pose")
+        a.add("analyse.occupancy", "Dynamic Interaction &Occupancy…", slot=self._show_occupancy,
+              tip="Calculate residue interaction occupancy across PDB trajectory frames")
         # Tools
         a.add("tools.selftest", "Run Job System &Self-Test", slot=self._run_self_test)
         a.add("tools.cancel_all", "&Cancel All Jobs", slot=self.job_runner.cancel_all)
@@ -409,7 +411,7 @@ class MainWindow(QMainWindow):
         menu("&Prepare", ["prepare.protein", "prepare.ligands"])
         menu("&Docking", ["docking.box", "docking.run", "docking.cancel", None, "docking.screen"])
         menu("&Analyse", ["analyse.results", "analyse.descriptors", "analyse.interaction_diagram",
-                          "analyse.similarity"])
+                          "analyse.occupancy", "analyse.similarity"])
         m = menu("&Tools", ["tools.project_folder", "tools.log_folder", None, "tools.cancel_all"])
         m.addMenu("&Diagnostics").addAction(a["tools.selftest"])
         m = mb.addMenu("&Window")
@@ -483,6 +485,7 @@ class MainWindow(QMainWindow):
         c.docking_finished.connect(self._on_docking_finished)
         c.docking_started.connect(self._sync_docking_actions)
         c.docking_finished.connect(self._sync_docking_actions)
+        c.occupancy_ready.connect(self._occupancy_ready)
         self.job_runner.job_failed.connect(self._sync_docking_actions)
         self.job_runner.job_cancelled.connect(self._sync_docking_actions)
         c.selection_expand_requested.connect(lambda: self._viewer_call("expand_selection_to_chain"))
@@ -1148,6 +1151,58 @@ class MainWindow(QMainWindow):
         self.results_panel.analysis_tabs.setCurrentWidget(self.results_panel.interaction_tabs)
         self.results_panel.interaction_tabs.setCurrentWidget(self.results_panel.interactions_panel)
         self.results_panel.interactions_panel._analyse()
+
+    def _show_occupancy(self) -> None:
+        source, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open PDB trajectory",
+            "",
+            "PDB files (*.pdb *.ent);;All files (*)",
+        )
+        if not source:
+            return
+        resname, ok = QInputDialog.getText(
+            self, "Ligand residue", "Ligand residue name (for example LIG):"
+        )
+        if not ok or not resname.strip():
+            return
+        smiles, ok = QInputDialog.getText(
+            self,
+            "Ligand SMILES",
+            "Ligand SMILES (optional; RCSB template lookup will be used when blank):",
+        )
+        if not ok:
+            return
+        self.controller.analyze_occupancy(Path(source), resname, smiles)
+
+    def _occupancy_ready(self, result) -> None:
+        from mds.chem.occupancy import write_occupancy_csv, write_occupancy_json
+
+        project = self.controller.ensure_project()
+        export_dir = project.prepared_dir("occupancy")
+        csv_path = write_occupancy_csv(result, export_dir / "occupancy.csv")
+        json_path = write_occupancy_json(result, export_dir / "occupancy.json")
+
+        lines = [
+            f"Ligand residue: {result.ligand}",
+            f"Frames analyzed: {result.n_frames}",
+            "",
+        ]
+        if not result.residues:
+            lines.append("No residues met the interaction criteria in any frame.")
+        else:
+            lines.append("Residue, frames, occupancy, classification")
+            for residue in result.residues:
+                lines.append(
+                    f"{residue.residue}: {residue.frame_count}/{residue.n_frames}, "
+                    f"{residue.occupancy:.1%}, {residue.classification}"
+                )
+        lines.extend(["", f"CSV: {csv_path}", f"JSON: {json_path}", "", result.caveat])
+        QMessageBox.information(
+            self,
+            "Dynamic Interaction Occupancy",
+            "\n".join(lines),
+        )
 
     def _show_similarity(self) -> None:
         if len(self.controller.prepared) < 2:

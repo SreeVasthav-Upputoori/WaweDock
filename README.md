@@ -218,6 +218,17 @@ UI colour scheme is unchanged.
 6. **Results** — ranked poses (kcal/mol), RMSD to crystal pose when a reference exists, distance-based
    contact candidates, 3D pose view; export CSV / Excel / SDF. Every run folder contains `run.json`
    (versions, seeds, parameters, commands) for reproducibility.
+
+## Dynamic interaction occupancy
+
+**Analyse > Dynamic Interaction Occupancy** accepts a PDB file containing multiple `MODEL`/`ENDMDL`
+blocks. It requires the ligand residue name and optionally accepts the ligand SMILES. Residue
+interaction frequencies are aggregated across frames and exported as CSV and JSON. Classifications
+are heuristic: persistent contacts are labelled `anchor`, mixed frequent contacts `hotspot`,
+less frequent contacts `accessible`, and rare contacts `transient`.
+
+This is post-processing of supplied PDB frames, not a molecular-dynamics simulation. It does not
+calculate frame energies or predict measured affinity or hotspot status.
 7. **Results ▸ Interactions (ProLIF)** (or **Analyse ▸ 2D Interaction Diagram**) — classifies contacts
    for the selected pose (H-bond, hydrophobic, pi-stacking, salt bridge, metal coordination, ...) and
    draws a 2D interaction diagram, entirely offline. **Needs Open Babel** (see below); unavailable
