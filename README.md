@@ -229,6 +229,16 @@ less frequent contacts `accessible`, and rare contacts `transient`.
 
 This is post-processing of supplied PDB frames, not a molecular-dynamics simulation. It does not
 calculate frame energies or predict measured affinity or hotspot status.
+
+## Surface and cavity analysis
+
+**Analyse > Surface and Cavity** estimates enclosed probe-accessible cavities for the loaded
+protein structure using a 0.8 A default 3D grid and 1.4 A probe radius. It reports approximate
+cavity volume, surface area, center and nearby residues, and exports CSV/JSON reports.
+
+The result is a geometric grid estimate, not an exact solvent-excluded surface. It does not
+include solvent dynamics, predict druggability or binding affinity, or replace crystallographic
+cavity measurement.
 7. **Results ▸ Interactions (ProLIF)** (or **Analyse ▸ 2D Interaction Diagram**) — classifies contacts
    for the selected pose (H-bond, hydrophobic, pi-stacking, salt bridge, metal coordination, ...) and
    draws a 2D interaction diagram, entirely offline. **Needs Open Babel** (see below); unavailable
