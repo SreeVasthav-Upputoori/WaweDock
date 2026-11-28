@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from rdkit import Chem
 
 import csv
+import hashlib
 import json
 import logging
 import platform
@@ -206,6 +207,9 @@ def _write_run_files(run_dir: Path, engine: DockingEngine, receptor_name: str, b
         "application": f"WaweDock {__version__}",
         "started": started, "finished": datetime.now().isoformat(timespec="seconds"),
         "engine": engine.name, "engine_version": engine.version(),
+        "receptor_sha256": hashlib.sha256(
+            (run_dir / "receptor" / "receptor.pdbqt").read_bytes()
+        ).hexdigest(),
         "receptor": receptor_name, "box": box.as_dict(), "parameters": asdict(params),
         "ligands": [{"name": l.name, "smiles": l.smiles, "properties": l.properties}
                     for l in ligands],
