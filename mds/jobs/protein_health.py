@@ -4,6 +4,33 @@ from mds.chem.health import check_protein
 from mds.jobs import Job
 
 
+class CavityJob(Job):
+    def __init__(self, source, *, probe_radius=1.4, grid_spacing=0.8,
+                 center=None, size=None):
+        self.source = Path(source)
+        self.probe_radius = probe_radius
+        self.grid_spacing = grid_spacing
+        self.center = center
+        self.size = size
+        self.name = "Surface and cavity analysis"
+
+    def run(self, ctx):
+        from mds.chem.cavity import analyze_cavity
+
+        def progress(percent, message):
+            ctx.check_cancelled()
+            ctx.progress(percent, message)
+
+        return analyze_cavity(
+            self.source,
+            probe_radius=self.probe_radius,
+            grid_spacing=self.grid_spacing,
+            center=self.center,
+            size=self.size,
+            progress=progress,
+        )
+
+
 class ProteinHealthJob(Job):
     def __init__(self, source: Path):
         self.source = Path(source)

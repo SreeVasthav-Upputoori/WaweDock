@@ -23,6 +23,7 @@ const objects = {};          // name -> {model, kind, rep, color, visible, surf}
 let aroundSel = [];          // residue-selection styles in effect
 let boxShapes = [];
 let pharmShapes = [];
+let cavityShapes = [];
 let measureMode = "none", picks = [], measureShapes = [], labelsOn = false;
 const CARBON = ["#7fb7e6", "#e8b04a", "#7dd3a0", "#d98aa6", "#b4a3e0", "#e0d27a", "#8fd0d0", "#d99a7a"];
 let objectCount = 0;
@@ -414,6 +415,37 @@ function showBox(c, s, status = "ok") {
   viewer.render();
 }
 function clearBox() { boxShapes.forEach(b => viewer.removeShape(b)); boxShapes = []; viewer.render(); }
+
+// -------- grid cavity estimate: an approximate transparent sphere per detected component
+function showCavity(cavities) {
+  clearCavity();
+  (cavities || []).forEach((cavity, index) => {
+    const center = cavity.center;
+    cavityShapes.push(viewer.addSphere({
+      center: {x: center[0], y: center[1], z: center[2]},
+      radius: cavity.radius,
+      color: "#26c6da",
+      opacity: 0.18
+    }));
+    cavityShapes.push(viewer.addLabel("Cavity " + (index + 1), {
+      position: {x: center[0], y: center[1], z: center[2]},
+      fontSize: 10,
+      fontColor: "#26c6da",
+      backgroundColor: "black",
+      backgroundOpacity: 0.55,
+      inFront: true
+    }));
+  });
+  viewer.render();
+}
+function clearCavity() {
+  cavityShapes.forEach(s => {
+    try { viewer.removeShape(s); } catch (e) {}
+    try { viewer.removeLabel(s); } catch (e) {}
+  });
+  cavityShapes = [];
+  viewer.render();
+}
 
 // -------- interaction pharmacophore: one translucent sphere per feature, at its own tolerance
 const PHARM_COLORS = {

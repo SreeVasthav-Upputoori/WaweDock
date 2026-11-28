@@ -356,6 +356,8 @@ class MainWindow(QMainWindow):
               tip="Protein-ligand interaction fingerprint (ProLIF) for the selected pose")
         a.add("analyse.occupancy", "Dynamic Interaction &Occupancy…", slot=self._show_occupancy,
               tip="Calculate residue interaction occupancy across PDB trajectory frames")
+        a.add("analyse.cavity", "Surface and &Cavity…", slot=self._show_cavity,
+              tip="Estimate enclosed cavities and nearby residues for the loaded structure")
         # Tools
         a.add("tools.selftest", "Run Job System &Self-Test", slot=self._run_self_test)
         a.add("tools.cancel_all", "&Cancel All Jobs", slot=self.job_runner.cancel_all)
@@ -411,7 +413,7 @@ class MainWindow(QMainWindow):
         menu("&Prepare", ["prepare.protein", "prepare.ligands"])
         menu("&Docking", ["docking.box", "docking.run", "docking.cancel", None, "docking.screen"])
         menu("&Analyse", ["analyse.results", "analyse.descriptors", "analyse.interaction_diagram",
-                          "analyse.occupancy", "analyse.similarity"])
+                          "analyse.occupancy", "analyse.cavity", "analyse.similarity"])
         m = menu("&Tools", ["tools.project_folder", "tools.log_folder", None, "tools.cancel_all"])
         m.addMenu("&Diagnostics").addAction(a["tools.selftest"])
         m = mb.addMenu("&Window")
@@ -486,6 +488,7 @@ class MainWindow(QMainWindow):
         c.docking_started.connect(self._sync_docking_actions)
         c.docking_finished.connect(self._sync_docking_actions)
         c.occupancy_ready.connect(self._occupancy_ready)
+        c.cavity_ready.connect(self._cavity_ready)
         self.job_runner.job_failed.connect(self._sync_docking_actions)
         self.job_runner.job_cancelled.connect(self._sync_docking_actions)
         c.selection_expand_requested.connect(lambda: self._viewer_call("expand_selection_to_chain"))
@@ -1203,6 +1206,76 @@ class MainWindow(QMainWindow):
             "Dynamic Interaction Occupancy",
             "\n".join(lines),
         )
+
+    def _show_cavity(self) -> None:
+        source = self.controller.source_pdb
+        if source is None:
+            source_text, ok = QFileDialog.getOpenFileName(
+                self,
+                "Open structure for cavity analysis",
+                "",
+                "Structure files (*.pdb *.ent *.cif *.mmcif);;All files (*)",
+            )
+            if not ok or not source_text:
+                return
+            source = Path(source_text)
+
+        probe, ok = QInputDialog.getDouble(
+            self,
+            "Surface probe",
+            "Probe radius (Angstrom):",
+            1.4,
+            0.5,
+            2.5,
+            2,
+        )
+        if not ok:
+            return
+        spacing, ok = QInputDialog.getDouble(
+            self,
+            "Grid spacing",
+            "Grid spacing (0.4 to 2.0 Angstrom):",
+            0.8,
+            0.4,
+            2.0,
+            1,
+        )
+        if not ok:
+            return
+        self.controller.analyze_cavity(source, probe_radius=probe, grid_spacing=spacing)
+
+    def _cavity_ready(self, result) -> None:
+        from mds.chem.cavity import write_cavity_csv, write_cavity_json
+
+        project = self.controller.ensure_project()
+        export_dir = project.prepared_dir("cavity")
+        csv_path = write_cavity_csv(result, export_dir / "cavities.csv")
+        json_path = write_cavity_json(result, export_dir / "cavities.json")
+
+        lines = [
+            f"Probe radius: {result.probe_radius_a:.2f} A",
+            f"Grid spacing: {result.grid_spacing_a:.2f} A",
+            f"Cavities found: {len(result.cavities)}",
+            "",
+        ]
+        if not result.cavities:
+            lines.append("No enclosed cavities above the 5 A3 threshold were found.")
+        else:
+            for cavity in result.cavities:
+                residues = ", ".join(cavity.residues) if cavity.residues else "none within 5 A"
+                lines.append(
+                    f"Cavity {cavity.id}: {cavity.volume_a3:.1f} A3, "
+                    f"{cavity.surface_area_a2:.1f} A2 surface estimate; "
+                    f"nearby residues: {residues}"
+                )
+        lines.extend(["", f"CSV: {csv_path}", f"JSON: {json_path}", "", result.caveat])
+
+        if self.viewer is not None:
+            self._viewer_call("show_cavity", [
+                {"center": c.center, "radius": max(1.0, (c.volume_a3 * 3 / (4 * 3.14159265)) ** (1 / 3))}
+                for c in result.cavities
+            ])
+        QMessageBox.information(self, "Surface and Cavity", "\n".join(lines))
 
     def _show_similarity(self) -> None:
         if len(self.controller.prepared) < 2:

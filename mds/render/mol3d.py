@@ -177,6 +177,12 @@ class Mol3DViewer(QWebEngineView):
     def clear_pharmacophore(self) -> None:
         self._call("clearPharmacophore")
 
+    def show_cavity(self, cavities) -> None:
+        self._call("showCavity", list(cavities))
+
+    def clear_cavity(self) -> None:
+        self._call("clearCavity")
+
     def set_measure_mode(self, mode: str) -> None:
         self._call("setMeasureMode", mode)
 

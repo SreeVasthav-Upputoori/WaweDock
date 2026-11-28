@@ -28,6 +28,8 @@ def main(argv: list[str] | None = None) -> int:
             return _validate(args[1:])
         if args[:1]==['--occupancy']:
             return _occupancy(args[1:])
+        if args[:1]==['--cavity']:
+            return _cavity(args[1:])
         options={'check_startup':check_startup}
         if require_full: options['require_full']=True
         return _run_gui(arguments,[] if check_startup else args,log_dir,**options)
@@ -115,6 +117,33 @@ def _validate(args: list[str]) -> int:
         print(f'FAILED: {exc}');return 1
     print(json.dumps(result,indent=2))
     return 0 if result['success_top_pose'] else 3
+
+
+def _cavity(args: list[str]) -> int:
+    """Headless grid-based cavity analysis."""
+    import json
+    from dataclasses import asdict
+    from mds.chem.cavity import analyze_cavity, write_cavity_csv, write_cavity_json
+    if len(args) not in (2, 4):
+        print("usage: --cavity <structure.pdb|cif> <output_dir> [probe_radius grid_spacing]")
+        return 2
+    source = Path(args[0])
+    out = Path(args[1])
+    probe = float(args[2]) if len(args) == 4 else 1.4
+    spacing = float(args[3]) if len(args) == 4 else 0.8
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        result = analyze_cavity(source, probe_radius=probe, grid_spacing=spacing)
+        write_cavity_csv(result, out / "cavities.csv")
+        write_cavity_json(result, out / "cavities.json")
+    except Exception as exc:
+        (out / "cavity_error.txt").write_text(
+            f"{type(exc).__name__}: {exc}", encoding="utf-8"
+        )
+        print(f"FAILED: {exc}")
+        return 1
+    print(json.dumps(asdict(result), indent=2))
+    return 0
 
 
 def _occupancy(args: list[str]) -> int:

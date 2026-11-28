@@ -26,6 +26,7 @@ from mds.jobs.science_jobs import (DockingJob, FetchPdbJob, InteractionJob, Liga
                                    PoseConsistencyJob, PrepareLigandsJob, PrepareReceptorJob,
                                    InspectReceptorJob, ContactsJob, SimilarityJob,
                                    RedockValidationJob, OccupancyJob)
+from mds.jobs.protein_health import CavityJob
 from mds.project import Project
 
 log = logging.getLogger("mds.controller")
@@ -82,6 +83,8 @@ class Controller(QObject):
     consistency_ready = Signal(str, list)        # reference label, [(key, PoseConsistency), ...]
     occupancy_busy = Signal(bool)
     occupancy_ready = Signal(object)
+    cavity_busy = Signal(bool)
+    cavity_ready = Signal(object)
     report = Signal(str, str)                   # title, text
     message = Signal(str)
     error = Signal(str, str)                    # title, text
@@ -116,6 +119,7 @@ class Controller(QObject):
         self._interaction_job: int | None = None
         self._consistency_job: int | None = None
         self._occupancy_job: int | None = None
+        self._cavity_job: int | None = None
         self._cached_protein_rdkit = None             # (receptor_pdb path, RDKit Mol)
         self.selection: dict[str, list[dict]] = {}    # object_name -> [{"chain", "resi"}]
         self._repair_revisions = {}
@@ -208,9 +212,15 @@ class Controller(QObject):
         if job_id == self._occupancy_job:
             self._occupancy_job = None
             self.occupancy_busy.emit(False)
+        if job_id == self._cavity_job:
+            self._cavity_job = None
+            self.cavity_busy.emit(False)
         if job_id == self._occupancy_job:
             self._occupancy_job = None
             self.occupancy_busy.emit(False)
+        if job_id == self._cavity_job:
+            self._cavity_job = None
+            self.cavity_busy.emit(False)
         if job_id == self._interaction_job:
             self._interaction_job = None
         self.error.emit(self.runner.name(job_id) + " failed", last)
@@ -754,6 +764,26 @@ class Controller(QObject):
         self._occupancy_job = None
         self.occupancy_ready.emit(result)
         self.occupancy_busy.emit(False)
+
+    def analyze_cavity(self, source: Path, probe_radius: float = 1.4,
+                       grid_spacing: float = 0.8,
+                       center: tuple[float, float, float] | None = None,
+                       size: tuple[float, float, float] | None = None) -> None:
+        source = Path(source)
+        if not source.is_file():
+            self.error.emit("Structure missing", f"Could not find {source}")
+            return
+        if self._cavity_job is not None:
+            return
+        self.cavity_busy.emit(True)
+        job = CavityJob(source, probe_radius=probe_radius, grid_spacing=grid_spacing,
+                        center=center, size=size)
+        self._cavity_job = self._submit(job, self._cavity_done)
+
+    def _cavity_done(self, result: object) -> None:
+        self._cavity_job = None
+        self.cavity_ready.emit(result)
+        self.cavity_busy.emit(False)
 
     # -------------------------------------------------------------- selection
     def set_selection(self, detail: dict, summary: str) -> None:
