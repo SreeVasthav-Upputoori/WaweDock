@@ -43,6 +43,7 @@ from mds.gui.panels.selection_panel import SelectionPanel
 from mds.gui.panels.protein_health import ProteinHealthPanel
 from mds.gui.panels.results_panel import ReportPanel, ResultsPanel
 from mds.gui.panels.similarity_dialog import SimilarityDialog
+from mds.gui.panels.run_comparison_dialog import RunComparisonDialog
 from mds.gui.status_bar import StudioStatusBar
 from mds.gui.theme import Theme, apply_theme
 from mds.gui.viewport import ViewportHost
@@ -358,6 +359,8 @@ class MainWindow(QMainWindow):
               tip="Calculate residue interaction occupancy across PDB trajectory frames")
         a.add("analyse.cavity", "Surface and &Cavity…", slot=self._show_cavity,
               tip="Estimate enclosed cavities and nearby residues for the loaded structure")
+        a.add("analyse.compare_runs", "Compare Docking &Runs…", slot=self._show_run_comparison,
+              tip="Compare ligand scores and top poses across saved runs in this project")
         # Tools
         a.add("tools.selftest", "Run Job System &Self-Test", slot=self._run_self_test)
         a.add("tools.cancel_all", "&Cancel All Jobs", slot=self.job_runner.cancel_all)
@@ -413,7 +416,8 @@ class MainWindow(QMainWindow):
         menu("&Prepare", ["prepare.protein", "prepare.ligands"])
         menu("&Docking", ["docking.box", "docking.run", "docking.cancel", None, "docking.screen"])
         menu("&Analyse", ["analyse.results", "analyse.descriptors", "analyse.interaction_diagram",
-                          "analyse.occupancy", "analyse.cavity", "analyse.similarity"])
+                          "analyse.occupancy", "analyse.cavity", "analyse.similarity",
+                          "analyse.compare_runs"])
         m = menu("&Tools", ["tools.project_folder", "tools.log_folder", None, "tools.cancel_all"])
         m.addMenu("&Diagnostics").addAction(a["tools.selftest"])
         m = mb.addMenu("&Window")
@@ -1287,6 +1291,16 @@ class MainWindow(QMainWindow):
         self._similarity_dialog.show()
         self._similarity_dialog.raise_()
         self._similarity_dialog.activateWindow()
+
+    def _show_run_comparison(self) -> None:
+        if self.controller.project is None:
+            QMessageBox.information(
+                self, "Compare Docking Runs",
+                "Open a WaweDock project containing at least two completed docking runs.",
+            )
+            return
+        dialog = RunComparisonDialog(self.controller, self)
+        dialog.exec()
 
     # ---- misc
     def _run_self_test(self) -> None:
