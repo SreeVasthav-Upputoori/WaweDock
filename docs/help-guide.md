@@ -303,6 +303,14 @@ Compares pose properties and reference geometry when reference data is available
 
 Compares selected rows by score and RMSD metrics.
 
+### Compare docking runs
+
+Choose **Analyse > Compare Docking Runs** to compare two completed runs in the active project.
+The table reports per-ligand pose counts and best scores. Score deltas are included only when
+engine, engine version, scoring function, prepared receptor hash, docking box and ligand chemistry
+match; top-pose RMSD is reported only for matching receptor/box/ligand conditions and is not
+realigned. Export the comparison as CSV.
+
 ---
 
 ## 10. View, measure, and edit
