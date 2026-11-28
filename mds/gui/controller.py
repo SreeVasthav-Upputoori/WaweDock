@@ -25,7 +25,7 @@ from mds.jobs import Job, JobRunner
 from mds.jobs.science_jobs import (DockingJob, FetchPdbJob, InteractionJob, LigandPrepOutcome,
                                    PoseConsistencyJob, PrepareLigandsJob, PrepareReceptorJob,
                                    InspectReceptorJob, ContactsJob, SimilarityJob,
-                                   RedockValidationJob, OccupancyJob)
+                                   RedockValidationJob, OccupancyJob, CompareRunsJob)
 from mds.jobs.protein_health import CavityJob
 from mds.project import Project
 
@@ -85,6 +85,8 @@ class Controller(QObject):
     occupancy_ready = Signal(object)
     cavity_busy = Signal(bool)
     cavity_ready = Signal(object)
+    run_comparison_busy = Signal(bool)
+    run_comparison_ready = Signal(object)
     report = Signal(str, str)                   # title, text
     message = Signal(str)
     error = Signal(str, str)                    # title, text
@@ -120,6 +122,7 @@ class Controller(QObject):
         self._consistency_job: int | None = None
         self._occupancy_job: int | None = None
         self._cavity_job: int | None = None
+        self._run_comparison_job: int | None = None
         self._cached_protein_rdkit = None             # (receptor_pdb path, RDKit Mol)
         self.selection: dict[str, list[dict]] = {}    # object_name -> [{"chain", "resi"}]
         self._repair_revisions = {}
@@ -215,12 +218,9 @@ class Controller(QObject):
         if job_id == self._cavity_job:
             self._cavity_job = None
             self.cavity_busy.emit(False)
-        if job_id == self._occupancy_job:
-            self._occupancy_job = None
-            self.occupancy_busy.emit(False)
-        if job_id == self._cavity_job:
-            self._cavity_job = None
-            self.cavity_busy.emit(False)
+        if job_id == self._run_comparison_job:
+            self._run_comparison_job = None
+            self.run_comparison_busy.emit(False)
         if job_id == self._interaction_job:
             self._interaction_job = None
         self.error.emit(self.runner.name(job_id) + " failed", last)
@@ -245,6 +245,15 @@ class Controller(QObject):
         if job_id == self._consistency_job:
             self._consistency_job = None
             self.consistency_busy.emit(False)
+        if job_id == self._run_comparison_job:
+            self._run_comparison_job = None
+            self.run_comparison_busy.emit(False)
+        if job_id == self._occupancy_job:
+            self._occupancy_job = None
+            self.occupancy_busy.emit(False)
+        if job_id == self._cavity_job:
+            self._cavity_job = None
+            self.cavity_busy.emit(False)
 
     # --------------------------------------------------------------- project
     def ensure_project(self) -> Project:
@@ -784,6 +793,40 @@ class Controller(QObject):
         self._cavity_job = None
         self.cavity_ready.emit(result)
         self.cavity_busy.emit(False)
+
+    def compare_docking_runs(self, baseline: Path, comparison: Path) -> None:
+        if self.project is None:
+            self.error.emit("No project", "Open a WaweDock project with at least two docking runs.")
+            return
+        if self._run_comparison_job is not None:
+            self.error.emit("Comparison in progress", "Wait for the current docking-run comparison to finish.")
+            return
+        root = self.project.root.resolve()
+        paths = [Path(baseline).resolve(), Path(comparison).resolve()]
+        try:
+            for path in paths:
+                path.relative_to(root)
+        except ValueError:
+            self.error.emit("Invalid run selection",
+                            "Only docking runs inside the active WaweDock project can be compared.")
+            return
+        if paths[0] == paths[1]:
+            self.error.emit("Invalid run selection", "Choose two different docking runs.")
+            return
+
+        self.run_comparison_busy.emit(True)
+        self._run_comparison_job = self._submit(
+            CompareRunsJob(paths[0], paths[1]), self._run_comparison_done
+        )
+
+    def _run_comparison_done(self, result: object) -> None:
+        self._run_comparison_job = None
+        self.run_comparison_ready.emit(result)
+        self.run_comparison_busy.emit(False)
+
+    @property
+    def run_comparison_running(self) -> bool:
+        return self._run_comparison_job is not None
 
     # -------------------------------------------------------------- selection
     def set_selection(self, detail: dict, summary: str) -> None:
