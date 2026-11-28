@@ -26,6 +26,7 @@ def test_menus_and_docks_exist(window):
     titles = [a.text().replace("&", "") for a in window.menuBar().actions()]
     assert titles == ["File", "Edit", "View", "Build", "Prepare", "Docking",
                       "Analyse", "Tools", "Window", "Help"]
+    assert window.actions_["analyse.compare_runs"].isEnabled()
     for dock in (window.dock_project, window.dock_docking, window.dock_properties,
                  window.dock_report, window.dock_log, window.dock_jobs):
         assert dock.objectName()
