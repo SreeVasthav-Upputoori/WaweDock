@@ -326,6 +326,16 @@ The interaction axis needs the optional Open Babel backend and a prepared recept
 it reports *why* it is unavailable against every pose and the consensus is taken over the remaining
 axes, rather than silently scoring zero. The shape and feature axes can be switched off for speed.
 
+## Compare docking runs
+
+**Analyse > Compare Docking Runs** compares two completed runs in the active project, ligand by
+ligand. It reports pose counts, best scores, score deltas and top-pose RMSD where the required
+inputs are compatible. Score deltas are shown only when engine, engine version, scoring function,
+prepared receptor hash, docking box and ligand SMILES match. Pose RMSD is measured in-place (not
+realigned) and requires the same prepared receptor, box and ligand chemistry. Runs created before
+receptor hashes were recorded can still be inspected, but will not produce score deltas or pose
+RMSD. Export the comparison table to CSV.
+
 ## Interactive structure editing
 
 Opening a PDB or mmCIF displays all chains, waters, ligands, ions, hydrogens and alternate
