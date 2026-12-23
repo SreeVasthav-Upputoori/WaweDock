@@ -47,8 +47,14 @@ _BASINS = {'general': _GENERAL, 'glycine': _GLYCINE, 'proline': _PROLINE}
 
 # Density thresholds as a fraction of each class's peak density, calibrated so a
 # well-refined structure is ~90% favored with ~1-2% outliers (PROCHECK-like).
-_FAVORED_FRAC = 0.0075
-_ALLOWED_FRAC = 0.0002
+#
+# Cross-validated over the bundled reference structures (favored / outlier):
+#   3PTB 90.0/2.3  1CA2 90.2/0.8  1E66 89.8/2.4  1HSG 93.3/0.0  1HVR 93.8/1.0
+# The allowed cutoff also has to keep the forbidden centre of the plot out of
+# the allowed band: phi/psi (0, 0) sits at 8.5e-06 of peak for a general
+# residue, so this cutoff must stay above that value.
+_FAVORED_FRAC = 0.003
+_ALLOWED_FRAC = 0.00002
 
 
 def _circular(delta: float) -> float:

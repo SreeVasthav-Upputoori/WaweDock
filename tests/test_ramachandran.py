@@ -76,3 +76,33 @@ def check_protein_structure(path):
     """Read the structure the same way check_protein does, for direct compute."""
     from mds.chem.receptor import read_structure
     return read_structure(path)
+
+
+def test_density_thresholds_stay_calibrated_across_reference_structures():
+    """Guard the calibration the density thresholds claim in ramachandran.py.
+
+    The thresholds are tuned so a well-refined structure reads ~90% favored
+    with ~1-2% outliers. A change to the basins or the cutoffs that quietly
+    breaks that calibration mis-grades every structure and drags the protein
+    report score with it, so check the whole bundled reference set rather than
+    one entry.
+    """
+    for name in ('3PTB', '1CA2', '1E66', '1HSG', '1HVR'):
+        path = Path(__file__).parent / 'data' / f'{name}.pdb'
+        percent = check_protein(path).ramachandran_summary['percent']
+        assert percent['favored'] >= 88, f"{name} favored {percent['favored']}%"
+        assert percent['outlier'] <= 3, f"{name} outliers {percent['outlier']}%"
+
+
+def test_forbidden_centre_stays_clear_of_the_allowed_band():
+    """The allowed cutoff must sit above the density at the plot's dead centre.
+
+    phi/psi (0, 0) is sterically forbidden for a general residue. It is the
+    binding constraint on _ALLOWED_FRAC: loosening that cutoff past the density
+    there would silently promote the forbidden centre into the allowed band.
+    """
+    from mds.chem.ramachandran import _ALLOWED_FRAC, _BASINS, _density, _PEAK
+
+    centre = _density(0.0, 0.0, _BASINS['general']) / _PEAK['general']
+    assert centre < _ALLOWED_FRAC
+    assert classify(0, 0, 'general') == 'outlier'
