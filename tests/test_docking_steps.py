@@ -87,6 +87,12 @@ def test_invalid_box_never_shows_complete(panel, monkeypatch):
 
 def test_running_cancel_failure_and_results_review(panel):
     c = panel.c
+    # Exercise the run/cancel state machine from a workflow that is ready to run;
+    # the not-ready case is covered by the test below.
+    c.receptor = object()
+    c.entries = [SimpleNamespace(name='LIG')]
+    c.prepared = [SimpleNamespace(name='LIG')]
+    c.box = object()
     reviews = []
     panel.results_requested.connect(lambda: reviews.append(True))
     assert not panel.review_btn.isEnabled()
@@ -115,6 +121,15 @@ def test_running_cancel_failure_and_results_review(panel):
     assert panel.step_status == ['Load a structure', 'Add ligands', 'Define a box', 'Not run', 'No poses yet']
     assert not panel.review_btn.isEnabled()
     assert panel.lig_list.count() == 0
+
+
+def test_cancel_keeps_run_disabled_until_the_workflow_is_ready(panel):
+    # With no receptor, ligands or box, cancelling must not re-enable Run.
+    c = panel.c
+    c.docking_started.emit()
+    c.runner.job_cancelled.emit(1)
+    assert panel.step_status[3] == 'Cancelled'
+    assert not panel.run_btn.isEnabled() and not panel.cancel_btn.isEnabled()
 
 
 def test_existing_actions_forward_all_parameters(panel, monkeypatch):

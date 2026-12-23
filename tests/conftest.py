@@ -9,13 +9,88 @@ from collections.abc import Callable
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 
 @pytest.fixture(scope="session")
 def qapp() -> QApplication:
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def _destroy_widgets_after_each_test():
+    """Destroy the widgets a test leaves behind.
+
+    ``qapp`` is session scoped, so every widget a test creates stays registered
+    with that one QApplication until it is destroyed. Closing a window only
+    hides it: the C++ object lives on. Each main window is ~700 widgets, so the
+    suite used to accumulate five figures of them. Qt propagates an
+    application-wide palette or stylesheet change to every live widget and that
+    cost grows quadratically (20k widgets took ~37s against 0s when clean), so
+    the one test that switches theme stalled the whole run.
+
+    Autouse fixtures are set up first and therefore torn down last, so this runs
+    after each test's own window and panel fixtures have closed their widgets.
+    """
+    app = QApplication.instance()
+    # Keep strong references, so these ids cannot be recycled by a new widget.
+    before = list(QApplication.topLevelWidgets()) if app is not None else []
+    before_ids = {id(widget) for widget in before}
+
+    yield
+
+    if QApplication.instance() is None:
+        return
+    for widget in QApplication.topLevelWidgets():
+        if id(widget) in before_ids:
+            continue
+        try:
+            # Not close(): that would re-run MainWindow.closeEvent (project save,
+            # "Jobs Running" prompt) after the test's own fixture already closed it.
+            widget.deleteLater()
+        except RuntimeError:
+            continue  # already destroyed on the C++ side
+    # deleteLater() only queues the deletion; drain it before the next test.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QCoreApplication.processEvents()
+
+
+# MainWindow.closeEvent asks this before exiting while background jobs run.
+_JOBS_RUNNING_TITLE = "Jobs Running"
+
+
+@pytest.fixture(autouse=True)
+def _no_blocking_message_boxes(monkeypatch):
+    """Keep a modal QMessageBox from blocking the headless run.
+
+    Under the offscreen platform nobody can answer a modal dialog, so one that
+    opens blocks the run with no error. That happened when a window
+    was closed while its start-up chemistry check was still running: closeEvent
+    asked "Jobs Running ... Cancel them and exit?" and waited.
+
+    That prompt is answered Yes, as a user closing the app would: closeEvent then
+    cancels the jobs and waits for them with a bounded timeout. Any other message
+    box a test did not patch for itself returns at once and fails the test with
+    the dialog's title. A test that patches QMessageBox itself overrides this.
+    """
+    unexpected: list[str] = []
+
+    def _fake(kind):
+        def dialog(parent=None, title="", text="", *args, **kwargs):
+            if kind == "question" and title == _JOBS_RUNNING_TITLE:
+                return QMessageBox.StandardButton.Yes
+            unexpected.append(f"QMessageBox.{kind}({title!r}): {text}")
+            return QMessageBox.StandardButton.NoButton
+        return staticmethod(dialog)
+
+    for kind in ("question", "warning", "critical", "information"):
+        monkeypatch.setattr(QMessageBox, kind, _fake(kind))
+
+    yield
+
+    if unexpected:
+        pytest.fail("Unexpected modal dialog during a headless test:\n" + "\n".join(unexpected))
 
 
 @pytest.fixture
