@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
                                QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
-from mds.chem.run_comparison import RunComparison, write_comparison_csv
+from mds.chem.run_comparison import RunComparison, format_metric, write_comparison_csv
 from mds.gui.controller import Controller
 
 CAVEAT = (
@@ -148,10 +148,10 @@ class RunComparisonDialog(QDialog):
                 item.ligand,
                 str(item.baseline_pose_count),
                 str(item.comparison_pose_count),
-                _format(item.baseline_best_score),
-                _format(item.comparison_best_score),
-                _format(item.score_delta),
-                _format(item.top_pose_rmsd_a),
+                format_metric(item.baseline_best_score),
+                format_metric(item.comparison_best_score),
+                format_metric(item.score_delta),
+                format_metric(item.top_pose_rmsd_a),
             ]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(value)

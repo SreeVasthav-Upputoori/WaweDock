@@ -191,3 +191,55 @@ def test_controller_compares_saved_project_runs_in_background(qapp, tmp_path):
     assert wait_until(lambda: bool(results), timeout=10)
     assert results[0].ligands[0].score_delta == pytest.approx(-1.0)
     assert not controller.run_comparison_running
+
+
+def test_run_comparison_dialog_renders_result_rows(qapp, tmp_path):
+    """The results table must render; it formats scores with the same helper as the CSV."""
+    from mds.chem.run_comparison import LigandRunComparison, RunComparison
+    from mds.gui.controller import Controller
+    from mds.gui.panels.run_comparison_dialog import RunComparisonDialog
+    from mds.jobs import JobRunner
+    from mds.project import Project
+
+    controller = Controller(JobRunner())
+    controller.set_project(Project.create(tmp_path / "project"))
+    dialog = RunComparisonDialog(controller)
+
+    result = RunComparison(
+        baseline_run="run-a",
+        comparison_run="run-b",
+        scores_comparable=True,
+        pose_coordinates_comparable=True,
+        comparability_reasons=(),
+        ligands=(
+            LigandRunComparison(
+                ligand="LIG1", smiles_match=True,
+                baseline_status="ok", comparison_status="ok",
+                baseline_pose_count=9, comparison_pose_count=9,
+                baseline_best_score=-7.5, comparison_best_score=-8.25,
+                score_delta=-0.75, top_pose_rmsd_a=1.5,
+            ),
+            # A failed ligand carries None throughout and must render as blanks, not crash.
+            LigandRunComparison(
+                ligand="LIG2", smiles_match=False,
+                baseline_status="failed", comparison_status="ok",
+                baseline_pose_count=0, comparison_pose_count=9,
+                baseline_best_score=None, comparison_best_score=None,
+                score_delta=None, top_pose_rmsd_a=None, note="SMILES differ",
+            ),
+        ),
+        caveat="heuristic",
+    )
+
+    dialog._ready(result)
+
+    assert dialog.table.rowCount() == 2
+    assert dialog.table.item(0, 0).text() == "LIG1"
+    assert dialog.table.item(0, 3).text() == "-7.500"
+    assert dialog.table.item(0, 6).text() == "1.500"
+    # None must become an empty cell, matching the CSV writer's behaviour.
+    assert dialog.table.item(1, 3).text() == ""
+    assert dialog.table.item(1, 6).text() == ""
+    assert dialog.table.item(1, 0).toolTip() == "SMILES differ"
+    assert dialog.export_btn.isEnabled()
+    dialog.close()

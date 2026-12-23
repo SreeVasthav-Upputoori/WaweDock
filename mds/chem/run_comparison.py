@@ -235,10 +235,10 @@ def write_comparison_csv(result: RunComparison, path: Path) -> Path:
                 "Comparison status": item.comparison_status,
                 "Baseline poses": item.baseline_pose_count,
                 "Comparison poses": item.comparison_pose_count,
-                "Baseline best score (kcal/mol)": _fmt(item.baseline_best_score),
-                "Comparison best score (kcal/mol)": _fmt(item.comparison_best_score),
-                "Score delta (comparison - baseline)": _fmt(item.score_delta),
-                "Top-pose RMSD (A)": _fmt(item.top_pose_rmsd_a),
+                "Baseline best score (kcal/mol)": format_metric(item.baseline_best_score),
+                "Comparison best score (kcal/mol)": format_metric(item.comparison_best_score),
+                "Score delta (comparison - baseline)": format_metric(item.score_delta),
+                "Top-pose RMSD (A)": format_metric(item.top_pose_rmsd_a),
                 "Note": item.note,
             })
     return path
@@ -250,5 +250,5 @@ def write_comparison_json(result: RunComparison, path: Path) -> Path:
     return path
 
 
-def _fmt(value: float | None) -> str:
+def format_metric(value: float | None) -> str:
     return "" if value is None else f"{value:.3f}"
