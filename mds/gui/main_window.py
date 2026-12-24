@@ -461,10 +461,12 @@ class MainWindow(QMainWindow):
         menu("&Help", ["help.guide", "help.notice", None, "help.about"])
 
     def _build_chrome(self) -> None:
-        """Stack the identity band, the menu bar and the category strip on top.
+        """Stack the identity band and the category strip on top.
 
+        The menus live inside the identity band rather than on a strip of their
+        own, so the window spends one horizontal row on commands instead of two.
         ``setMenuWidget`` replaces the window's menu-bar slot with one widget, so
-        all three scroll off together in focus mode and the ink band always sits
+        both scroll off together in focus mode and the ink band always sits
         flush with the top of the window.
         """
         self.brand_header = BrandHeader(APP_NAME)
@@ -475,12 +477,12 @@ class MainWindow(QMainWindow):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
         column.addWidget(self.brand_header)
+        column.addWidget(self.category_bar)
         # setMenuWidget clears the window's menu-bar slot, so Qt forgets this bar
         # and menuBar() would hand out a fresh, empty one. Keep our own reference
         # and return it from menuBar() instead.
         self.menu_bar = self.menuBar()
-        column.addWidget(self.menu_bar)
-        column.addWidget(self.category_bar)
+        self.brand_header.set_menu_bar(self.menu_bar)
         self.setMenuWidget(self.chrome)
         self.workspace.set_nav(self.category_bar)
         self.brand_header.set_project("")

@@ -1,9 +1,10 @@
 """Shell widgets that carry the WaweDock identity.
 
-The window is laid out the way a modelling suite is: an identity band, a menu
-bar, a strip of task categories, a toolbar, then the working area.  Selecting a
-category swaps which tool groups the left dock offers, so the dock always shows
-the work for the stage the user is in rather than every panel at once.
+The window is laid out the way a modelling suite is: an identity band that also
+carries the menus, a strip of task categories, a toolbar, then the working area.
+Selecting a category swaps which tool groups the left dock offers, so the dock
+always shows the work for the stage the user is in rather than every panel at
+once.
 
 Colour is applied in :mod:`mds.gui.theme`; nothing here hard-codes a value apart
 from the logo mark, which is the logo.
@@ -46,7 +47,13 @@ def logo_pixmap(size: int = 20) -> QPixmap:
 
 
 class BrandHeader(QFrame):
-    """The ink band at the top of the window: mark, app name, current project."""
+    """The ink band at the top of the window.
+
+    It carries the mark, the app name, the menu bar and the open project.  The
+    menus sit here rather than on a bar of their own so the window spends one
+    row on commands instead of two: the only other horizontal strip is the
+    category bar, which navigates rather than commands.
+    """
 
     def __init__(self, app_name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -60,13 +67,17 @@ class BrandHeader(QFrame):
         self.project = QLabel()
         self.project.setObjectName("brandProject")
         self.project.setTextFormat(Qt.TextFormat.PlainText)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(14, 0, 14, 0)
-        row.setSpacing(10)
-        row.addWidget(self.mark)
-        row.addWidget(self.title)
-        row.addWidget(self.project)
-        row.addStretch(1)
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(14, 0, 14, 0)
+        self.row.setSpacing(10)
+        self.row.addWidget(self.mark)
+        self.row.addWidget(self.title)
+        self.row.addStretch(1)
+        self.row.addWidget(self.project)
+
+    def set_menu_bar(self, bar: QWidget) -> None:
+        """Place the menu bar in the band, just right of the app name."""
+        self.row.insertWidget(2, bar)
 
     def set_project(self, name: str) -> None:
         self.project.setText(name or "No project")

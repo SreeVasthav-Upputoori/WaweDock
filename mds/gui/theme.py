@@ -124,11 +124,18 @@ def stylesheet(t: Tokens, base_pt: float = 9.0) -> str:
 #brandTitle {{ font-weight: 600; }}
 QLabel#brandProject {{ color: {t.chrome_dim}; font-size: {small}pt; }}
 
-/* ---------- menu bar ---------- */
+/* ---------- menu bar ----------
+   The menus sit inside the ink band, so they are light on dark and the band
+   draws its own edge. The plain rules below are the fallback for a menu bar
+   that is ever shown on its own. */
 QMenuBar {{ background: {t.paper}; border-bottom: 1px solid {t.rule}; padding: 2px 4px; }}
 QMenuBar::item {{ padding: 6px 11px; border-radius: 4px; color: {t.ink_2}; }}
 QMenuBar::item:selected {{ background: {t.brand_tint}; color: {t.brand_deep}; }}
 QMenuBar::item:pressed {{ background: {t.brand}; color: #FFFFFF; }}
+#brandHeader QMenuBar {{ background: transparent; border: none; padding: 0; }}
+#brandHeader QMenuBar::item {{ padding: 5px 10px; border-radius: 4px; color: {t.chrome_fg}; }}
+#brandHeader QMenuBar::item:selected {{ background: {t.brand}; color: #FFFFFF; }}
+#brandHeader QMenuBar::item:pressed {{ background: {t.brand_deep}; color: #FFFFFF; }}
 QMenu {{ background: {t.paper}; border: 1px solid {t.rule}; padding: 4px; }}
 QMenu::item {{ padding: 6px 24px 6px 22px; border-radius: 4px; }}
 QMenu::item:selected {{ background: {t.brand_tint}; color: {t.brand_deep}; }}

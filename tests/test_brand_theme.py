@@ -12,6 +12,8 @@ from dataclasses import fields
 
 import pytest
 
+from PySide6.QtWidgets import QMenu
+
 from mds.core.paths import assets_dir
 from mds.gui.main_window import MainWindow
 from mds.gui.icons import line_icon, names
@@ -103,3 +105,15 @@ def test_the_identity_band_shows_the_open_project(window, tmp_path):
     project = Project.create(tmp_path / "brandproj")
     window.controller.set_project(project)
     assert window.brand_header.project.text() == project.name
+
+
+
+def test_the_menus_live_in_the_identity_band(window):
+    # One horizontal row carries the commands and one carries the navigation.
+    # A menu bar of its own would repeat what the category strip already says.
+    assert window.menu_bar.parent() is window.brand_header
+    assert [m.title().replace("&", "") for m in window.menu_bar.findChildren(QMenu)
+            if m.parent() is window.menu_bar][:3] == ["File", "Edit", "View"]
+    band = window.brand_header
+    assert band.row.indexOf(window.menu_bar) < band.row.indexOf(band.project), \
+        "the project name belongs at the far end of the band, after the menus"
