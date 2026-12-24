@@ -311,10 +311,18 @@ def test_results_workspace_displays_selected_pose_and_keeps_viewer_state(live_wi
     w.controller.docking_finished.emit(w.controller.outcomes)
     assert w.workspace.tabs.currentIndex() == 2
     assert not w.results_panel.isHidden()
-    assert wait_until(lambda: bool(js(w.viewer, "!!objects['pose: ligand B #1']")), 10)
+    # One viewer object is reused for whichever pose is under review, so the
+    # check is that it holds the right pose, not that a new object appeared.
+    pose_object = w._pose_review.pose_name
+    key = json.dumps(pose_object)
+    assert wait_until(lambda: bool(js(w.viewer, f"!!objects[{key}]")), 10)
+    assert w.project_explorer.properties_of(pose_object)["Ligand"] == "ligand B"
     w.results_panel.select_pose(w.controller.outcomes[0], 1)
-    assert wait_until(lambda: bool(js(w.viewer, "!!objects['pose: ligand A #2']")), 10)
-    assert js(w.viewer, "objects['pose: ligand B #1'] === undefined")
+    assert wait_until(
+        lambda: w.project_explorer.properties_of(pose_object).get("Pose") == 2, 10)
+    assert w.project_explorer.properties_of(pose_object)["Ligand"] == "ligand A"
+    assert js(w.viewer, "Object.keys(objects).filter(n => n.startsWith('pose:')).length") == 1, \
+        "a pose left behind would stay drawn over the one being reviewed"
     camera = js(w.viewer, "JSON.stringify(viewer.getView())")
     w.workspace.select(0)
     w.workspace.select(1)
@@ -323,7 +331,7 @@ def test_results_workspace_displays_selected_pose_and_keeps_viewer_state(live_wi
     assert js(w.viewer, "JSON.stringify(viewer.getView())") == camera
     assert len(w.controller.selection.get('3PTB', [])) == 1
     w.results_panel.search.setText('no matching pose')
-    assert wait_until(lambda: bool(js(w.viewer, "objects['pose: ligand A #2'] === undefined")), 10)
+    assert wait_until(lambda: bool(js(w.viewer, f"objects[{key}] === undefined")), 10)
 
 
 def test_real_viewer_atom_identity_delete_and_undo(live_window):

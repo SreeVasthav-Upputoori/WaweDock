@@ -61,12 +61,15 @@ def test_repair_preview_accept_undo_redo_and_viewer_styles(window,damaged):
     assert c.source_pdb==Path(result.candidate)
     assert wait_until(lambda:panel.report is not None,15)
     assert c.receptor is None
-    assert panel.undo_btn.isEnabled()
+    # Undoing a repair is the structure-edit undo, on the Edit menu and the
+    # selection panel; the health panel has no button of its own for it.
+    undo=w.actions_['edit.undo']
+    assert undo.isEnabled()
     current=json.dumps(w._source_object)
     assert js(w,'backgroundColor')=='#102030'
     assert js(w,f'objects[{current}].rep')=='ribbon'
     assert js(w,f'objects[{current}].reconstructedIndices.length')==1
-    panel.undo_btn.click()
+    undo.trigger()
     assert c.source_pdb==original
     c.redo_structure_edit()
     assert c.source_pdb==Path(result.candidate)

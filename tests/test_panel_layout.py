@@ -102,10 +102,16 @@ def test_the_results_panel_leaves_room_for_its_tables(results):
     results.show()
     assert results.minimumSizeHint().height() <= 480
     assert results.consistency_panel.sizeHint().height() <= 320
-    # Every tab fits on the bar, so none of them hides behind a scroll arrow.
-    assert results.analysis_tabs.count() == 6
-    assert all(len(results.analysis_tabs.tabText(i)) <= 14
-               for i in range(results.analysis_tabs.count()))
+    # The six analysis views sit under three categories. Every bar has to fit
+    # the panel's width: a tab that does not fit hides behind a scroll arrow,
+    # and the view behind it is one the user cannot reach.
+    categories = results.analysis_tabs
+    groups = (results.results_tabs, results.interaction_tabs, results.advanced_tabs)
+    assert categories.count() == len(groups)
+    assert sum(group.count() for group in groups) == 6
+    for tabs in (categories, *groups):
+        assert tabs.tabBar().sizeHint().width() <= results.width(), \
+            [tabs.tabText(i) for i in range(tabs.count())]
 
 
 def test_the_consistency_detail_pane_appears_only_when_it_has_something_to_say(results):
