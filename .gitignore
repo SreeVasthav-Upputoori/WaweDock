@@ -16,3 +16,9 @@ dist/
 # User scratch (not for the repo)
 test/
 
+
+# Demo recordings: regenerate with tools/make_demo.py rather than tracking
+# large binaries. The cached run is a full project folder plus engine output.
+docs/demo/*.mp4
+docs/demo/*.png
+docs/demo/run/

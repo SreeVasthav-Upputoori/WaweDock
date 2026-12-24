@@ -1,0 +1,26 @@
+{
+  "1-structure": [
+    "Trypsin, straight from the PDB",
+    "3PTB, loaded and coloured by chain position"
+  ],
+  "2-receptor": [
+    "Prepare the receptor",
+    "Protonation at pH 7.4, waters dropped, metals kept"
+  ],
+  "3-ligands": [
+    "Four ligands in",
+    "benzamidine, aspirin, caffeine, ibuprofen"
+  ],
+  "4-box": [
+    "Box the real binding site",
+    "Built from the BEN co-crystal ligand, 8 A padding"
+  ],
+  "6-results": [
+    "AutoDock Vina, run locally",
+    "Scores are predicted, not measured affinities"
+  ],
+  "7-poses": [
+    "Step the poses against a locked reference",
+    "Benzamidine, the native ligand, scores best at -6.0 kcal/mol"
+  ]
+}
