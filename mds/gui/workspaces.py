@@ -1,7 +1,7 @@
 """Workspace navigation around one persistent molecular viewer.
 
 The user navigates by *category* (Structure, Ligands, Docking, Interactions,
-Pharmacophores, Analysis), shown in the window chrome by
+Analysis), shown in the window chrome by
 :class:`mds.gui.brand.CategoryBar`.  Internally the window still has three
 *stages*, which decide which docks are on screen and how the viewer is shared;
 several categories map onto one stage because they do the same thing to the
@@ -18,7 +18,7 @@ STAGES = (
 )
 
 #: Category index (see ``brand.CATEGORIES``) -> stage index (see ``STAGES``).
-CATEGORY_STAGE = (0, 0, 1, 2, 2, 2)
+CATEGORY_STAGE = (0, 0, 1, 2, 2)
 
 #: The category to show when a stage is reached some other way, such as by a
 #: docking step or by restoring a saved layout.

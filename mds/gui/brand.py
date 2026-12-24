@@ -26,7 +26,6 @@ CATEGORIES = (
     ("Ligands", "Bring in ligands, draw them, and prepare them for docking."),
     ("Docking", "Set the binding site, choose search settings, and run docking."),
     ("Interactions", "Review poses and the contacts they make with the receptor."),
-    ("Pharmacophores", "Build and apply pharmacophore features."),
     ("Analysis", "Compare runs, score distributions and descriptors."),
 )
 

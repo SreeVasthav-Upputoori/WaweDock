@@ -109,7 +109,7 @@ def test_workspace_has_one_clear_navigation_bar(window):
     # is state, not a second row of tabs for the user to choose between.
     bar = window.category_bar
     assert [bar.tabs.tabText(i) for i in range(bar.tabs.count())] == [
-        "Structure", "Ligands", "Docking", "Interactions", "Pharmacophores", "Analysis"
+        "Structure", "Ligands", "Docking", "Interactions", "Analysis"
     ]
     assert window.workspace.tabs.isHidden()
     assert not window.findChild(type(window.workspace.stage_title), "commandSearch")
@@ -120,16 +120,16 @@ def test_each_category_opens_the_stage_it_belongs_to(window):
     for category in range(window.category_bar.tabs.count()):
         window.category_bar.select(category)
         stages.append(window.workspace.tabs.currentIndex())
-    assert stages == [0, 0, 1, 2, 2, 2]
+    assert stages == [0, 0, 1, 2, 2]
 
 
 def test_choosing_a_category_that_shares_a_stage_does_not_move_the_strip(window):
-    # Pharmacophores and Analysis both review results. Selecting one must not snap
-    # the strip back to Interactions just because the stage did not change.
+    # Interactions and Analysis both review results. Selecting one must not snap
+    # the strip back to the other just because the stage did not change.
+    window.category_bar.select(3)
+    assert window.category_bar.current() == 3
     window.category_bar.select(4)
     assert window.category_bar.current() == 4
-    window.category_bar.select(5)
-    assert window.category_bar.current() == 5
     assert window.workspace.tabs.currentIndex() == 2
 
 
