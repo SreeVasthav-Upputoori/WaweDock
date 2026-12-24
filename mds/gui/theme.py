@@ -196,16 +196,44 @@ QPushButton:flat {{ border-color: transparent; background: transparent; }}
    No min-height anywhere above: the panel sets its own, and a stylesheet
    min-height would override it. */
 QPushButton[step="true"] {{
-    background: {t.surface}; border: 1px solid {t.rule};
+    background: {t.paper}; border: none; border-bottom: 1px solid {t.rule_soft};
     border-left: 3px solid transparent; border-radius: 0;
-    padding: 0; text-align: left; font-weight: 600;
+    padding: 0; text-align: left;
 }}
-QPushButton[step="true"]:hover {{ background: {t.brand_tint}; border-color: {t.brand}; }}
+QPushButton[step="true"]:hover {{ background: {t.surface}; }}
+/* The open step is the one place in the panel that carries the brand. */
 QPushButton[step="true"]:checked {{
     background: {t.brand_tint}; border-left-color: {t.brand};
+    border-bottom-color: {t.brand_tint};
 }}
-QPushButton[step="true"] QLabel {{ background: transparent; color: {t.ink}; }}
-QPushButton[step="true"]:checked QLabel {{ color: {t.brand_deep}; }}
+/* These are scoped under the button on purpose: a descendant rule such as
+   `QPushButton[step] QLabel` outranks a plain `QLabel[stepTitle]`, so an
+   unscoped rule here would be silently overridden. Sizes are in em so the
+   badge grows with the user's font instead of clipping its own glyph. */
+QPushButton[step="true"] QLabel {{ background: transparent; color: {t.ink_2}; }}
+
+/* A step's state badge: the number while it waits, a tick once it is done,
+   and the colour that says which of those it is. */
+QPushButton[step="true"] QLabel[stepBadge="true"] {{
+    min-width: 1.7em; max-width: 1.7em; min-height: 1.7em; max-height: 1.7em;
+    border-radius: 0.85em; font-weight: 700; color: #FFFFFF; background: {t.ink_3};
+}}
+QPushButton[step="true"] QLabel[stepBadge="true"][state="todo"] {{
+    background: {t.rule}; color: {t.ink_3};
+}}
+QPushButton[step="true"] QLabel[stepBadge="true"][state="done"] {{ background: {t.ok}; }}
+QPushButton[step="true"] QLabel[stepBadge="true"][state="running"] {{ background: {t.brand}; }}
+QPushButton[step="true"] QLabel[stepBadge="true"][state="attention"] {{ background: {t.warn}; }}
+
+QPushButton[step="true"] QLabel[stepTitle="true"] {{ font-weight: 600; color: {t.ink}; }}
+QPushButton[step="true"] QLabel[stepStatus="true"] {{ color: {t.ink_3}; font-size: {small}pt; }}
+QPushButton[step="true"] QLabel[stepStatus="true"][state="done"] {{ color: {t.ok}; }}
+QPushButton[step="true"] QLabel[stepStatus="true"][state="running"] {{
+    color: {t.brand}; font-weight: 600;
+}}
+QPushButton[step="true"] QLabel[stepStatus="true"][state="attention"] {{
+    color: {t.warn}; font-weight: 600;
+}}
 QPushButton[step="true"]:disabled QLabel {{ color: {t.ink_3}; }}
 
 /* ---------- fields ---------- */

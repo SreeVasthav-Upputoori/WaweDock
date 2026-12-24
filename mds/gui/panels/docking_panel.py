@@ -33,6 +33,24 @@ STEP_TITLES = ("Receptor Preparation", "Ligand Preparation", "Docking Box Config
                "Docking Execution", "Results Review")
 
 
+#: Statuses that mean the step cannot be considered finished.
+NEEDS_ATTENTION = frozenset({"Needs attention", "Failed", "Cancelled"})
+
+
+def _set_state(widget, state: str) -> None:
+    """Set a widget's ``state`` property and make Qt restyle it.
+
+    Qt resolves stylesheet rules when a widget is polished, so changing a
+    property the stylesheet selects on does nothing visible on its own.
+    """
+    if widget.property("state") == state:
+        return
+    widget.setProperty("state", state)
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
+
+
 class DockingPanel(QScrollArea):
     step_activated = Signal(int)
     results_requested = Signal()
@@ -46,7 +64,9 @@ class DockingPanel(QScrollArea):
         self._execution_status = ""
         self.current_step = -1
         self.step_buttons: list[QPushButton] = []
-        self.step_labels: list[QLabel] = []
+        self.step_badges: list[QLabel] = []   # the number, or a tick once done
+        self.step_titles: list[QLabel] = []
+        self.step_labels: list[QLabel] = []   # the status line under the title
         self.step_arrows: list[QLabel] = []
         self.step_pages: list[QGroupBox] = []
         self.step_status: list[str] = [""] * len(STEP_TITLES)
@@ -63,16 +83,35 @@ class DockingPanel(QScrollArea):
             button.setObjectName(f"dockingStep{index + 1}")
             # Styled by the theme as an accordion header, not a plain button.
             button.setProperty("step", True)
+            # A step reads at a glance: a state badge, the step's name, and
+            # where it stands. The badge carries the colour so the status line
+            # does not have to shout.
             header = QHBoxLayout(button)
-            header.setContentsMargins(8, 6, 8, 6)
+            header.setContentsMargins(10, 8, 10, 8)
+            header.setSpacing(9)
             arrow = QLabel()
-            arrow.setFixedWidth(16)
+            arrow.setFixedWidth(12)
+            badge = QLabel(str(index + 1))
+            badge.setProperty("stepBadge", True)
+            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            title = QLabel(STEP_TITLES[index])
+            title.setProperty("stepTitle", True)
+            title.setWordWrap(True)
             label = QLabel()
+            label.setProperty("stepStatus", True)
             label.setWordWrap(True)
-            for child in (arrow, label):
+            text = QVBoxLayout()
+            text.setContentsMargins(0, 0, 0, 0)
+            text.setSpacing(1)
+            text.addWidget(title)
+            text.addWidget(label)
+            for child in (arrow, badge, title, label):
                 child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            header.addWidget(arrow)
-            header.addWidget(label, 1)
+            header.addWidget(arrow, 0, Qt.AlignmentFlag.AlignTop)
+            header.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
+            header.addLayout(text, 1)
+            self.step_badges.append(badge)
+            self.step_titles.append(title)
             self.step_labels.append(label)
             self.step_arrows.append(arrow)
             button.setCheckable(True)
@@ -185,8 +224,14 @@ class DockingPanel(QScrollArea):
                      bool(successes) and not failures and not self._running and not self._execution_status, False]
         self.step_status = statuses
         for i, button in enumerate(self.step_buttons):
-            marker = "\u2713 " if completed[i] else ""
-            self.step_labels[i].setText(f"{i + 1}  {STEP_TITLES[i]}\n{marker}{statuses[i]}")
+            state = ("attention" if statuses[i] in NEEDS_ATTENTION else
+                     "running" if statuses[i] == "Running" else
+                     "done" if completed[i] else "todo")
+            badge = self.step_badges[i]
+            badge.setText("\u2713" if completed[i] else str(i + 1))
+            self.step_labels[i].setText(statuses[i])
+            for widget in (badge, self.step_labels[i]):
+                _set_state(widget, state)
             button.setToolTip(f"{STEP_TITLES[i]}: {statuses[i]}. Click to expand or collapse.")
             button.setAccessibleName(f"Step {i + 1}: {STEP_TITLES[i]}. {statuses[i]}")
         self.results_summary.setText(

@@ -56,15 +56,15 @@ def test_completion_and_partial_preparation_follow_project_state(panel):
     assert panel.step_status[0] == 'Not prepared'
     c.receptor = SimpleNamespace(n_atoms=20, report=Report())
     c.receptor_prepared.emit(c.receptor)
-    assert '\u2713' in panel.step_labels[0].text()
+    assert '\u2713' in panel.step_badges[0].text()
     c.entries = [SimpleNamespace(name='a'), SimpleNamespace(name='b')]
     c.prepared = [SimpleNamespace(name='a')]
     c.ligands_changed.emit()
     assert panel.step_status[1] == '1/2 prepared'
-    assert '\u2713' not in panel.step_labels[1].text()
+    assert '\u2713' not in panel.step_badges[1].text()
     c.prepared.append(SimpleNamespace(name='b'))
     c.ligands_prepared.emit(SimpleNamespace())
-    assert '\u2713' in panel.step_labels[1].text()
+    assert '\u2713' in panel.step_badges[1].text()
     c.set_box(DockingBox((0, 0, 0), (20, 20, 20)))
     assert panel.step_status[2] == 'Ready'
     assert panel.run_readiness.text().startswith('Ready to dock')
@@ -82,7 +82,7 @@ def test_invalid_box_never_shows_complete(panel, monkeypatch):
     monkeypatch.setattr(panel.c, 'validate_box', lambda: report)
     panel.c.set_box(DockingBox((0, 0, 0), (20, 20, 20)))
     assert panel.step_status[2] == 'Needs attention'
-    assert '\u2713' not in panel.step_labels[2].text()
+    assert '\u2713' not in panel.step_badges[2].text()
 
 
 def test_running_cancel_failure_and_results_review(panel):
@@ -115,7 +115,7 @@ def test_running_cancel_failure_and_results_review(panel):
     c.outcomes.append(SimpleNamespace(status='failed', poses=[]))
     c.docking_finished.emit(c.outcomes)
     assert panel.step_status[3] == 'Needs attention'
-    assert '\u2713' not in panel.step_labels[3].text()
+    assert '\u2713' not in panel.step_badges[3].text()
     assert panel.review_btn.isEnabled()
     c.new_project(c.project.root.parent / 'new-project')
     assert panel.step_status == ['Load a structure', 'Add ligands', 'Define a box', 'Not run', 'No poses yet']
