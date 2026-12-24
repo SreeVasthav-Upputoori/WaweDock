@@ -380,7 +380,7 @@ It is GPL-2.0 licensed, so it is an optional extra, not a core dependency, and i
 the packaged `.exe`** (see Licensing below):
 
 ```powershell
-pip install wavedock[interactions]      # or: pip install openbabel-wheel
+pip install wawedock[interactions]      # or: pip install openbabel-wheel
 ```
 
 ## Tests
@@ -408,8 +408,8 @@ cannot load; that is not a passing full scientific validation.
 For a local development executable (not a public installer):
 
 ```powershell
-$env:WAVEDOCK_BUILD_EDITION = "Protein"   # or Full
-python -m PyInstaller --noconfirm wavedock.spec
+$env:WAWEDOCK_BUILD_EDITION = "Protein"   # or Full
+python -m PyInstaller --noconfirm wawedock.spec
 ```
 
 **Protein** excludes RDKit, Meeko and associated docking-only packages from the
@@ -463,7 +463,7 @@ PySide6/Qt (LGPL-3), CCP4 monomer library (LGPL-3).
 
 **Licensing note:** Open Babel (GPL-2.0) is the one optional dependency that is GPL — it powers
 protein bond-perception for interaction analysis only. Bundling GPL code into a distributed
-executable would make that distribution GPL-bound, so it is never included in `wavedock.spec` and
+executable would make that distribution GPL-bound, so it is never included in `wawedock.spec` and
 must be installed separately for that feature to work from source.
 
 ## Protein health and repair

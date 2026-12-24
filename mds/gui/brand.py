@@ -34,7 +34,7 @@ def logo_pixmap(size: int = 20) -> QPixmap:
     """The binding-pocket mark, rendered white-on-transparent for the ink band."""
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
-    svg = assets_dir() / "wavedock.svg"
+    svg = assets_dir() / "wawedock.svg"
     if svg.is_file():
         renderer = QSvgRenderer(str(svg))
         if renderer.isValid():

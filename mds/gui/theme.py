@@ -1,7 +1,7 @@
 """Light and dark application themes built on the WaweDock identity.
 
 The palette is the logo's: electric blue ``#064DFF``, ink ``#171717`` and white
-(see ``tools/make_logo.py`` and ``mds/assets/wavedock.svg``).  Ink carries the
+(see ``tools/make_logo.py`` and ``mds/assets/wawedock.svg``).  Ink carries the
 window chrome; the blue is reserved for what the user can act on, so a blue
 element in the interface always means "this does something" or "this is
 selected".  That keeps blue free to mean *site box* and *nitrogen* in the 3D

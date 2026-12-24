@@ -31,7 +31,7 @@ def capture(window: MainWindow, name: str) -> None:
 def main() -> None:
     app = QApplication.instance() or QApplication([])
 
-    with tempfile.TemporaryDirectory(prefix="wavedock-help-") as folder:
+    with tempfile.TemporaryDirectory(prefix="wawedock-help-") as folder:
         folder_path = Path(folder)
         settings = QSettings(str(folder_path / "settings.ini"), QSettings.Format.IniFormat)
         window = MainWindow(settings, use_viewer=False)

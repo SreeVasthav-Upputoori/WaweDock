@@ -17,7 +17,7 @@ import json
 from PySide6.QtCore import QMimeData
 
 #: Our own clipboard and drag format. The name is ours, so nothing else writes it.
-MIME = "application/x-wavedock-object"
+MIME = "application/x-wawedock-object"
 
 #: What :func:`sniff` can recognise, and the file suffix each one is written as.
 SUFFIX = {"pdb": ".pdb", "cif": ".cif", "sdf": ".sdf", "smiles": ".smi"}

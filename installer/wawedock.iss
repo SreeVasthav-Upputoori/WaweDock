@@ -1,6 +1,6 @@
-; Build the frozen app first, then: ISCC.exe installer\wavedock.iss
+; Build the frozen app first, then: ISCC.exe installer\wawedock.iss
 #define AppVersion "0.1.0"
-#define AppEdition GetEnv("WAVEDOCK_BUILD_EDITION")
+#define AppEdition GetEnv("WAWEDOCK_BUILD_EDITION")
 #if AppEdition == ""
   #define AppEdition "Full"
 #endif
@@ -22,10 +22,10 @@ Compression=lzma2
 SolidCompression=yes
 ChangesAssociations=yes
 WizardStyle=modern
-#if GetEnv("WAVEDOCK_SIGNED_RELEASE") != "1"
+#if GetEnv("WAWEDOCK_SIGNED_RELEASE") != "1"
   #error "Use scripts/build_windows_release.ps1 to build a signed, startup-checked installer."
 #endif
-SignTool=wavedocksign
+SignTool=wawedocksign
 SignedUninstaller=yes
 
 [Files]

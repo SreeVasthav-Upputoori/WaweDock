@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wavedock"
+name = "wawedock"
 version = "0.1.0"
 description = "Open-source molecular modelling and docking workbench"
 requires-python = ">=3.11,<3.13"
@@ -21,7 +21,7 @@ dev = ["pytest>=8.2", "pyinstaller", "pillow"]
 repair = ["pdbfixer==1.12.0", "openmm>=8.2,<9", "biopython>=1.85,<2"]
 # Open Babel is GPL-2.0. It is the bond-perception backend for the "Interactions (ProLIF)"
 # feature (mds/chem/interactions.py) and is kept OPTIONAL and separately installed, never
-# bundled into the distributed .exe (excluded in wavedock.spec), so the distribution is not
+# bundled into the distributed .exe (excluded in wawedock.spec), so the distribution is not
 # GPL-bound. Without it, interaction analysis reports a clear "not installed" error instead
 # of silently failing or being faked.
 interactions = ["rdkit", "meeko>=0.7", "prolif", "openbabel-wheel"]
@@ -30,7 +30,7 @@ interactions = ["rdkit", "meeko>=0.7", "prolif", "openbabel-wheel"]
 #   Phase 5: rdkit, meeko        Phase 8: prolif / plip, pandas
 
 [project.scripts]
-wavedock = "mds.app:main"
+wawedock = "mds.app:main"
 
 [tool.setuptools.packages.find]
 include = ["mds*"]

@@ -70,10 +70,10 @@ def _run_gui(arguments, args, log_dir, *, check_startup=False, require_full=Fals
         from mds.windows_integration import register
         try: register()
         except OSError: logging.getLogger('mds').warning('Windows Open with registration failed',exc_info=True)
-    splash=QSplashScreen(QPixmap(str(assets_dir()/'wavedock-splash.png')).scaledToWidth(280,Qt.TransformationMode.SmoothTransformation))
+    splash=QSplashScreen(QPixmap(str(assets_dir()/'wawedock-splash.png')).scaledToWidth(280,Qt.TransformationMode.SmoothTransformation))
     splash.setWindowIcon(icon);splash.show();app.processEvents()
     # A release smoke check must not modify the user's stored layout or projects.
-    temporary=tempfile.TemporaryDirectory(prefix='wavedock-startup-') if check_startup else None
+    temporary=tempfile.TemporaryDirectory(prefix='wawedock-startup-') if check_startup else None
     settings=QSettings(str(Path(temporary.name)/'settings.ini'),QSettings.Format.IniFormat) if temporary else QSettings()
     window=None
     try:

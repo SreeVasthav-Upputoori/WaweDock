@@ -59,7 +59,7 @@ def check_chemistry(check_cancelled=lambda:None):
 
 def _probe(check_cancelled):
     """The worker uses an output file so pythonw/frozen builds need no console."""
-    with tempfile.TemporaryDirectory(prefix='wavedock-chemistry-') as folder:
+    with tempfile.TemporaryDirectory(prefix='wawedock-chemistry-') as folder:
         output=Path(folder)/'result.json'
         if getattr(sys,'frozen',False): command=[sys.executable]
         else:

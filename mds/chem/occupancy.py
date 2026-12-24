@@ -141,7 +141,7 @@ def analyze_occupancy(source: Path, ligand_resname: str, ligand_smiles: str = ""
             progress(index, len(frames), f"Analyzing frame {index + 1} of {len(frames)}")
 
         protein_pdb, ligand_pdb = _protein_and_ligand_pdb(frame_text, ligand_resname)
-        with tempfile.TemporaryDirectory(prefix="wavedock-occupancy-") as folder:
+        with tempfile.TemporaryDirectory(prefix="wawedock-occupancy-") as folder:
             folder = Path(folder)
             receptor_path = folder / "receptor.pdb"
             ligand_path = folder / "ligand.pdb"

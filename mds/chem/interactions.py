@@ -18,8 +18,8 @@ file — the two readers visit atoms in the same, file order (verified on real s
 atoms are matched by index.
 
 Open Babel is GPL-2.0 licensed. It is therefore an *optional* dependency
-(``pip install wavedock[interactions]``) and is never bundled into the distributed executable
-(see ``wavedock.spec``'s ``excludes``) — this feature is simply unavailable in that build unless
+(``pip install wawedock[interactions]``) and is never bundled into the distributed executable
+(see ``wawedock.spec``'s ``excludes``) — this feature is simply unavailable in that build unless
 Open Babel is installed separately into the same environment.
 """
 
@@ -95,7 +95,7 @@ def protein_to_rdkit(pdb_path: Path) -> Chem.Mol:
         raise PreparationError(
             "Interaction analysis needs Open Babel, which is not installed. It is GPL-licensed "
             "and kept optional/separate from this program; install it with "
-            "'pip install openbabel-wheel' (or 'pip install wavedock[interactions]') into this "
+            "'pip install openbabel-wheel' (or 'pip install wawedock[interactions]') into this "
             "same Python environment, then try again. It is not available in the packaged .exe."
         ) from exc
 

@@ -20,7 +20,7 @@ def draw_icon(size: int = 1024) -> QImage:
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    renderer = QSvgRenderer(str(OUT / "wavedock.svg"))
+    renderer = QSvgRenderer(str(OUT / "wawedock.svg"))
     if not renderer.isValid():
         raise ValueError("Invalid logo SVG")
     renderer.render(painter)
@@ -65,13 +65,13 @@ def main() -> None:
     if font_file.is_file():
         QFontDatabase.addApplicationFont(str(font_file))
     icon = draw_icon()
-    if not icon.save(str(OUT / "wavedock.png")):
+    if not icon.save(str(OUT / "wawedock.png")):
         raise OSError("Could not save icon")
-    with Image.open(OUT / "wavedock.png") as image:
-        image.save(OUT / "wavedock.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+    with Image.open(OUT / "wawedock.png") as image:
+        image.save(OUT / "wawedock.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
     # A new filename lets Explorer discard the previous design's cached icon.
-    (OUT / "binding-pocket.ico").write_bytes((OUT / "wavedock.ico").read_bytes())
-    if not draw_splash().save(str(OUT / "wavedock-splash.png")):
+    (OUT / "binding-pocket.ico").write_bytes((OUT / "wawedock.ico").read_bytes())
+    if not draw_splash().save(str(OUT / "wawedock-splash.png")):
         raise OSError("Could not save splash")
     print("Wrote Binding Pocket PNG, ICO and splash assets")
     _ = app

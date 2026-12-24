@@ -1255,7 +1255,7 @@ class MainWindow(QMainWindow):
             return bool(self.controller.add_smiles(text.strip(), name))
         folder = self.controller.project.root / "originals" if self.controller.project else None
         if folder is None:
-            folder = Path(tempfile.mkdtemp(prefix="wavedock-paste-"))
+            folder = Path(tempfile.mkdtemp(prefix="wawedock-paste-"))
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"{_safe_stem(name)}{clipboard.SUFFIX[fmt]}"
         n = 1
@@ -1670,7 +1670,7 @@ class MainWindow(QMainWindow):
     def _show_about(self) -> None:
         box = QMessageBox(self)
         box.setWindowTitle(f"About {APP_NAME}")
-        box.setIconPixmap(QPixmap(str(assets_dir() / "wavedock.png")).scaledToWidth(96, Qt.TransformationMode.SmoothTransformation))
+        box.setIconPixmap(QPixmap(str(assets_dir() / "wawedock.png")).scaledToWidth(96, Qt.TransformationMode.SmoothTransformation))
         box.setText(f"<h3>{APP_NAME} {__version__}</h3><p>Open-source molecular docking workbench: structure "
                     "preparation, AutoDock Vina docking, 3D visualisation and result analysis.</p>"
                     f"<p>Python {platform.python_version()} · Qt {qVersion()} · PySide6 {pyside_version}</p>"

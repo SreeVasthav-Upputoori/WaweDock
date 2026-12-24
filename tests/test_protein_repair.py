@@ -4,7 +4,8 @@ import json
 import gemmi
 import pytest
 from mds.chem.repair import (propose_repairs, build_repairs, fingerprint,
-                             export_repaired_structure, _validate_additions)
+                             export_repaired_structure, reconstructed_atom_indices,
+                             _validate_additions)
 from test_protein_health import structure_file, GLY, translated
 
 DATA=Path('tests/data/3PTB.pdb')
@@ -47,9 +48,20 @@ def test_real_atom_repair_preserves_existing_coordinates_and_conect(damaged,tmp_
     assert report['added'][0]['atom']=='OG'
     assert 'computational' in report['coordinate_provenance']
     export_repaired_structure(result,tmp_path/'export.cif')
-    assert '_wavedock_repair_atom.' in (tmp_path/'export.cif').read_text()
-    assert any(c.name.startswith('wavedock_bond_') for c in gemmi.read_structure(str(tmp_path/'export.cif')).connections)
+    assert '_wawedock_repair_atom.' in (tmp_path/'export.cif').read_text()
+    assert any(c.name.startswith('wawedock_bond_') for c in gemmi.read_structure(str(tmp_path/'export.cif')).connections)
     assert (tmp_path/'export.cif.repair.json').exists()
+    added=reconstructed_atom_indices(tmp_path/'export.cif')
+    assert added
+
+    # A structure exported before the app's name was spelled correctly still
+    # has to read back. Provenance that cannot be read would show repaired
+    # atoms as experimental ones, which is the one thing this must never do.
+    legacy=tmp_path/'legacy.cif'
+    legacy.write_text((tmp_path/'export.cif').read_text(encoding='utf-8')
+                      .replace('_wawedock_repair','_wavedock_repair'),encoding='utf-8')
+    assert '_wavedock_repair_atom.' in legacy.read_text(encoding='utf-8')
+    assert reconstructed_atom_indices(legacy)==added
 
 
 def test_real_hydrogen_addition_preserves_nonprotein_components(tmp_path):
@@ -63,7 +75,7 @@ def test_real_hydrogen_addition_preserves_nonprotein_components(tmp_path):
     after=snapshot(result.candidate)
     assert all(after[key]==value for key,value in snapshot(DATA).items())
     assert not any(i.code=='hydrogens' for i in result.after.issues)
-    assert 'WAVEDOCK REPAIR' in Path(result.candidate).read_text()
+    assert 'WAWEDOCK REPAIR' in Path(result.candidate).read_text()
     repeat=propose_repairs(result.candidate)
     assert not any(c.kind=='hydrogens' for c in repeat.changes)
 

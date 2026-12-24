@@ -32,7 +32,7 @@ def opened(qapp, settings):
         windows.forget(window)
 
 
-def test_a_copied_object_travels_as_both_wavedock_and_plain_text():
+def test_a_copied_object_travels_as_both_wawedock_and_plain_text():
     mime = clipboard.payload("ligand", "benzamidine", "sdf", "MOL BLOCK\nM  END\n",
                              {"Type": "Ligand"})
     assert mime.hasText() and "M  END" in mime.text(), \

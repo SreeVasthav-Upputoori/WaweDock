@@ -1,4 +1,4 @@
-# PyInstaller build recipe for WaweDock.   Build:  pyinstaller --noconfirm wavedock.spec
+# PyInstaller build recipe for WaweDock.   Build:  pyinstaller --noconfirm wawedock.spec
 # Produces dist/WaweDock/WaweDock.exe (one-folder build: fast start-up, QtWebEngine-friendly).
 import json
 import os
@@ -6,8 +6,8 @@ from importlib.util import find_spec
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
-edition=os.environ.get('WAVEDOCK_BUILD_EDITION','Full')
-if edition not in ('Full','Protein'): raise ValueError('WAVEDOCK_BUILD_EDITION must be Full or Protein')
+edition=os.environ.get('WAWEDOCK_BUILD_EDITION','Full')
+if edition not in ('Full','Protein'): raise ValueError('WAWEDOCK_BUILD_EDITION must be Full or Protein')
 metadata=Path('build/release-metadata/build-info.json')
 metadata.parent.mkdir(parents=True,exist_ok=True)
 metadata.write_text(json.dumps({'edition':edition}),encoding='utf-8')

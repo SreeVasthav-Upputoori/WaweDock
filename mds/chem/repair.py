@@ -108,7 +108,7 @@ def propose_repairs(source, *, selected_residues=None, ph=7.4, sequence_referenc
         'Missing-atom completion does not rebuild loops. Sequence-backed internal short loops are proposed separately and are opt-in; no backbone N/CA/C completion or general refinement.',
         'Existing coordinates remain fixed. Every reconstructed atom requires manual review; validation does not establish docking readiness.',
     ]
-    if not available: notes.append('Install wavedock[repair] for template atom rebuilding and hydrogen addition. Conformer selection remains available.')
+    if not available: notes.append('Install wawedock[repair] for template atom rebuilding and hydrogen addition. Conformer selection remains available.')
     segment_starts=[]
     if st.input_format==gemmi.CoorFormat.Pdb:
         base=atom_records(st)
@@ -217,7 +217,7 @@ def _mmcif_with_conect(st):
         if pair in existing: name=existing[pair]
         else:
             connection=gemmi.Connection()
-            connection.name=f'wavedock_bond_{i}'
+            connection.name=f'wawedock_bond_{i}'
             connection.type=gemmi.ConnectionType.Covale
             connection.partner1=aa;connection.partner2=bb
             connection.reported_distance=atoms[a][2].pos.dist(atoms[b][2].pos)
@@ -273,7 +273,7 @@ def _write_structure(st, path, added, source_hash, source_path=None):
         options.preserve_serial = True
         options.conect_records = True
         text = st.make_pdb_string(options)
-        remarks = ['REMARK 950 WAVEDOCK REPAIR: COMPUTATIONAL ATOMS; REVIEW SIDECAR REPORT',
+        remarks = ['REMARK 950 WAWEDOCK REPAIR: COMPUTATIONAL ATOMS; REVIEW SIDECAR REPORT',
                    'REMARK 950 SOURCE SHA256 (1/2) '+source_hash[:32],
                    'REMARK 950 SOURCE SHA256 (2/2) '+source_hash[32:]]
         for a in added:
@@ -298,13 +298,21 @@ def _write_structure(st, path, added, source_hash, source_path=None):
                 elif category in original_block.get_mmcif_category_names():
                     original_block.find_mmcif_category(category).erase()
             doc,block=original,original_block
-        if '_wavedock_repair_atom.' in block.get_mmcif_category_names():
-            block.find_mmcif_category('_wavedock_repair_atom.').erase()
-        block.set_pair('_wavedock_repair.source_sha256',source_hash)
+        names=block.get_mmcif_category_names()
+        for prefix in REPAIR_CATEGORIES:
+            if prefix in names: block.find_mmcif_category(prefix).erase()
+        block.set_pair('_wawedock_repair.source_sha256',source_hash)
         if added:
-            loop = block.init_loop('_wavedock_repair_atom.',['chain','residue','insertion_code','name','origin'])
+            loop = block.init_loop('_wawedock_repair_atom.',['chain','residue','insertion_code','name','origin'])
             for a in added: loop.add_row([gemmi.cif.quote(a['chain']),str(a['resi']),gemmi.cif.quote(a['icode'] or '.'),a['atom'],'computational'])
         doc.write_file(str(path))
+
+
+#: The mmCIF category this app writes its atom provenance under, newest first.
+#: The spelling changed with the app's name, so a structure exported before that
+#: still has to read back: provenance that cannot be read would show repaired
+#: atoms as if they were experimental.
+REPAIR_CATEGORIES = ('_wawedock_repair_atom.', '_wavedock_repair_atom.')
 
 
 def reconstructed_atom_indices(path, records=None):
@@ -325,13 +333,15 @@ def reconstructed_atom_indices(path, records=None):
     labels=[]
     if path.suffix.lower() in ('.cif','.mmcif'):
         block=gemmi.cif.read_file(str(path)).sole_block()
-        table=block.find(['_wavedock_repair_atom.chain','_wavedock_repair_atom.residue',
-                          '_wavedock_repair_atom.insertion_code','_wavedock_repair_atom.name','_wavedock_repair_atom.origin'])
-        for row in table:
-            values=[gemmi.cif.as_string(v) for v in row]
-            if values[4]=='computational':
-                try: labels.append((values[0],int(values[1]),values[2] if values[2] not in ('.','?') else '',values[3]))
-                except ValueError: pass
+        for prefix in REPAIR_CATEGORIES:
+            table=block.find([prefix+tag for tag in
+                              ('chain','residue','insertion_code','name','origin')])
+            for row in table:
+                values=[gemmi.cif.as_string(v) for v in row]
+                if values[4]=='computational':
+                    try: labels.append((values[0],int(values[1]),values[2] if values[2] not in ('.','?') else '',values[3]))
+                    except ValueError: pass
+            if labels: break
     else:
         for line in path.read_text(encoding='utf-8',errors='replace').splitlines():
             if not line.startswith('REMARK 950 ADDED '): continue

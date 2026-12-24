@@ -84,7 +84,7 @@ def test_real_loop_model_preserves_original_atoms_and_exports(loop_source,tmp_pa
     assert report['parameters']['loop_reconstruction']
     assert 'experimental' in result.warnings[0]
     export_repaired_structure(result,tmp_path/'loop-export.cif')
-    assert '_wavedock_repair_atom.' in (tmp_path/'loop-export.cif').read_text()
+    assert '_wawedock_repair_atom.' in (tmp_path/'loop-export.cif').read_text()
     if suffix=='.cif':
         export_repaired_structure(result,tmp_path/'loop-export.pdb')
         assert 'REMARK 950 ADDED' in (tmp_path/'loop-export.pdb').read_text()

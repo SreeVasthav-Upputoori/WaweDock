@@ -33,7 +33,7 @@ def window(qapp, settings):
 
 
 def test_the_palette_is_taken_from_the_logo():
-    svg = (assets_dir() / "wavedock.svg").read_text(encoding="utf-8")
+    svg = (assets_dir() / "wawedock.svg").read_text(encoding="utf-8")
     assert BRAND.upper() in svg.upper(), "the brand blue must be the logo's blue"
     assert BRAND == "#064DFF" and INK == "#171717"
     assert LIGHT.brand == BRAND and LIGHT.ink == INK
