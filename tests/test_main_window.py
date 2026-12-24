@@ -145,7 +145,9 @@ def test_molecular_fullscreen_restores_panels_and_maximised_window(window):
     assert window.statusBar().isHidden()
     window.actions_["view.exit_fullscreen"].trigger()
     assert not window.isFullScreen()
-    assert window.isMaximized()
+    # A real window manager restores the maximised state on its own event, a
+    # beat after the call returns; the headless platform does it at once.
+    assert wait_until(window.isMaximized, 5)
     assert not window.menuBar().isHidden()
     assert not window.statusBar().isHidden()
     assert before == {dock.objectName(): dock.isHidden() for dock in docks}

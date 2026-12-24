@@ -97,6 +97,11 @@ def test_a_ligand_copied_in_one_window_pastes_into_another(opened, tmp_path):
                                           kind="ligand")
     source.project_explorer.select_object("benzamidine")
     source._copy_object()
+    # On a real platform this is the desktop's clipboard, which anything else
+    # running can take. Say so here, so a clobbered clipboard does not read as
+    # a paste that failed.
+    assert clipboard.read_payload(QApplication.clipboard().mimeData()) is not None, \
+        "the copy did not reach the clipboard, or something else replaced it"
 
     assert not target.controller.entries
     target._paste()
