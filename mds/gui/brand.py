@@ -15,10 +15,13 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
-                               QTabBar, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                               QSizePolicy, QTabBar, QVBoxLayout, QWidget)
 
 from mds.core.paths import assets_dir
+
+#: The mark's edge in logical pixels.
+MARK = 20
 
 #: Task categories, in the order a docking study is actually carried out.
 CATEGORIES = (
@@ -30,9 +33,35 @@ CATEGORIES = (
 )
 
 
-def logo_pixmap(size: int = 20) -> QPixmap:
-    """The binding-pocket mark, rendered white-on-transparent for the ink band."""
-    pixmap = QPixmap(size, size)
+def screen_ratio(widget: QWidget | None = None) -> float:
+    """How many device pixels the display puts in one logical pixel.
+
+    Anything drawn at the logical size and handed to Qt as if it were a plain
+    image gets stretched by this factor on a scaled display, which is what
+    makes a mark or a splash look soft. Drawing at ``size * ratio`` and
+    declaring the ratio is what keeps it crisp.
+    """
+    screen = None
+    if widget is not None and widget.window().windowHandle() is not None:
+        screen = widget.window().windowHandle().screen()
+    if screen is None:
+        app = QApplication.instance()
+        screen = app.primaryScreen() if app is not None else None
+    return max(1.0, screen.devicePixelRatio() if screen is not None else 1.0)
+
+
+def logo_pixmap(size: int = 20, ratio: float | None = None) -> QPixmap:
+    """The binding-pocket mark, white-on-transparent for the ink band.
+
+    Drawn at the display's own resolution, then told what that resolution is,
+    so Qt lays it out at ``size`` logical pixels instead of scaling a
+    ``size``-pixel image up to fill them.
+    """
+    if ratio is None:
+        ratio = screen_ratio()
+    ratio = max(1.0, float(ratio))
+    side = max(1, round(size * ratio))
+    pixmap = QPixmap(side, side)
     pixmap.fill(Qt.GlobalColor.transparent)
     svg = assets_dir() / "wawedock.svg"
     if svg.is_file():
@@ -42,6 +71,7 @@ def logo_pixmap(size: int = 20) -> QPixmap:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             renderer.render(painter)
             painter.end()
+    pixmap.setDevicePixelRatio(ratio)
     return pixmap
 
 
@@ -59,8 +89,8 @@ class BrandHeader(QFrame):
         self.setObjectName("brandHeader")
         self.setFixedHeight(38)
         self.mark = QLabel()
-        self.mark.setPixmap(logo_pixmap(20))
-        self.mark.setFixedSize(QSize(20, 20))
+        self.mark.setFixedSize(QSize(MARK, MARK))
+        self.refresh_mark()
         self.title = QLabel(app_name)
         self.title.setObjectName("brandTitle")
         self.project = QLabel()
@@ -90,6 +120,14 @@ class BrandHeader(QFrame):
         self.divider.setFixedHeight(18)
         self.divider.show()
         self.row.insertWidget(3, bar, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def refresh_mark(self) -> None:
+        """Redraw the mark for the display the band is actually on.
+
+        Called again when the window moves between screens: a mark drawn for a
+        1x display and then shown on a 2x one is the blur this avoids.
+        """
+        self.mark.setPixmap(logo_pixmap(MARK, screen_ratio(self)))
 
     def set_project(self, name: str) -> None:
         self.project.setText(name or "No project")

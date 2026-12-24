@@ -38,11 +38,32 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
+def _splash_pixmap(app, width: int):
+    """The startup image, scaled for the display it will actually appear on.
+
+    A pixmap scaled to ``width`` pixels and handed to Qt without a device pixel
+    ratio is stretched again by the display's scale factor, which is what makes
+    the startup image look soft on a scaled screen. Scaling to the device's own
+    pixel count and declaring the ratio gives Qt the same logical width at full
+    sharpness.
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPixmap
+    from mds.core.paths import assets_dir
+    screen=app.primaryScreen()
+    ratio=max(1.0,screen.devicePixelRatio() if screen is not None else 1.0)
+    source=QPixmap(str(assets_dir()/'wawedock-splash.png'))
+    if source.isNull(): return source
+    scaled=source.scaledToWidth(round(width*ratio),Qt.TransformationMode.SmoothTransformation)
+    scaled.setDevicePixelRatio(ratio)
+    return scaled
+
+
 def _run_gui(arguments, args, log_dir, *, check_startup=False, require_full=False):
     import tempfile
     import time
     from PySide6.QtCore import QCoreApplication, QSettings, QTimer, Qt
-    from PySide6.QtGui import QIcon, QPixmap
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QSplashScreen
     try:  # QtWebEngine must load before QApplication exists.
         from PySide6 import QtWebEngineWidgets  # noqa: F401
@@ -70,7 +91,7 @@ def _run_gui(arguments, args, log_dir, *, check_startup=False, require_full=Fals
         from mds.windows_integration import register
         try: register()
         except OSError: logging.getLogger('mds').warning('Windows Open with registration failed',exc_info=True)
-    splash=QSplashScreen(QPixmap(str(assets_dir()/'wawedock-splash.png')).scaledToWidth(280,Qt.TransformationMode.SmoothTransformation))
+    splash=QSplashScreen(_splash_pixmap(app,280))
     splash.setWindowIcon(icon);splash.show();app.processEvents()
     # A release smoke check must not modify the user's stored layout or projects.
     temporary=tempfile.TemporaryDirectory(prefix='wawedock-startup-') if check_startup else None

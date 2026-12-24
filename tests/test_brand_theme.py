@@ -156,3 +156,41 @@ def test_a_structure_revision_is_named_after_its_structure(tmp_path):
     assert revision_path(tmp_path, "1HVR_edit3_repair2", "repair", ".pdb").name == "1HVR_repair1.pdb"
     assert revision_base("1HVR_edit2") == "1HVR"
     assert revision_base("my_protein") == "my_protein"
+
+
+@pytest.mark.parametrize("ratio", [1.0, 1.5, 2.0, 3.0])
+def test_the_mark_is_drawn_at_the_displays_own_resolution(qapp, ratio):
+    """A mark drawn at its logical size is stretched, and reads as blurred.
+
+    The bug this pins is silent: the pixmap is valid and the band lays out
+    correctly, it is simply upscaled by the display's scale factor.
+    """
+    from mds.gui.brand import MARK, logo_pixmap
+
+    mark = logo_pixmap(MARK, ratio)
+    assert mark.devicePixelRatio() == ratio
+    assert mark.width() == round(MARK * ratio)
+    # Whatever it was drawn at, Qt must still lay it out at the logical size.
+    assert mark.width() / mark.devicePixelRatio() == MARK
+
+
+def test_the_mark_follows_the_screen_it_is_shown_on(window):
+    """The band is built before the window has a screen, so it redraws on show."""
+    from mds.gui.brand import MARK, screen_ratio
+
+    ratio = screen_ratio(window.brand_header)
+    mark = window.brand_header.mark.pixmap()
+    assert not mark.isNull()
+    assert mark.devicePixelRatio() == ratio
+    assert mark.width() == round(MARK * ratio)
+
+
+def test_the_startup_image_is_scaled_for_the_display(qapp):
+    """The splash was scaled to 280 flat, then stretched again by the display."""
+    from mds.app import _splash_pixmap
+
+    splash = _splash_pixmap(qapp, 280)
+    ratio = max(1.0, qapp.primaryScreen().devicePixelRatio())
+    assert splash.devicePixelRatio() == ratio
+    assert splash.width() == round(280 * ratio)
+    assert splash.width() / splash.devicePixelRatio() == 280

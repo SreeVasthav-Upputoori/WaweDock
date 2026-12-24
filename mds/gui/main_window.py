@@ -151,6 +151,7 @@ class MainWindow(QMainWindow):
         self._similarity_dialog: SimilarityDialog | None = None
         # Guards the two-way link between the category strip and the stage.
         self._syncing_category = False
+        self._mark_tracked = False
 
         self._build_central(use_viewer)
         self._pose_review = PoseReviewSession(self.viewer) if self.viewer is not None else None
@@ -1711,6 +1712,20 @@ class MainWindow(QMainWindow):
         event.acceptProposedAction()
 
     # ============================================================ close
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """Draw the brand mark for the display this window ended up on.
+
+        The band is built before the window has a screen, so the first mark is
+        drawn for the primary display. Moving to a screen with a different
+        scale factor would otherwise leave it stretched.
+        """
+        super().showEvent(event)
+        self.brand_header.refresh_mark()
+        handle = self.windowHandle()
+        if handle is not None and not self._mark_tracked:
+            self._mark_tracked = True
+            handle.screenChanged.connect(lambda _s: self.brand_header.refresh_mark())
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         active = self.job_runner.active_count()
         if active:
