@@ -61,6 +61,8 @@ class DockingPanel(QScrollArea):
             page.setFlat(True)
             button = QPushButton()
             button.setObjectName(f"dockingStep{index + 1}")
+            # Styled by the theme as an accordion header, not a plain button.
+            button.setProperty("step", True)
             header = QHBoxLayout(button)
             header.setContentsMargins(8, 6, 8, 6)
             arrow = QLabel()
@@ -615,7 +617,9 @@ class DockingPanel(QScrollArea):
         self.run_readiness.setWordWrap(True)
         f.addRow(self.run_readiness)
         self.run_btn = QPushButton("▶  Run Docking")
-        self.run_btn.setStyleSheet("font-weight: 600; padding: 6px;")
+        # The one filled button in the window: the theme paints "primary" in the
+        # brand blue. An inline stylesheet here would override the theme.
+        self.run_btn.setProperty("primary", True)
         self.run_btn.clicked.connect(self._run)
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.setEnabled(False)

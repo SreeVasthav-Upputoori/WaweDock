@@ -589,7 +589,7 @@ def prepare_receptor(
                 h.extracted_to = path
                 rep.warn(f"Hetero group {h.label} ({h.atoms} atoms) removed from the receptor "
                          f"and saved to '{path.name}'. If it is a cofactor essential for "
-                         "binding (heme, NAD, FAD, etc.), it is NOT in the docking receptor — "
+                         "binding (heme, NAD, FAD, etc.), it is NOT in the docking receptor; "
                          "cofactor parameterisation is not supported in this version.")
                 drop.append(i)
             else:
@@ -616,7 +616,7 @@ def prepare_receptor(
         raise PreparationError("No protein residues remain after cleaning.", rep)
 
     for line in find_chain_breaks(st):
-        rep.warn(f"Chain break — {line}. Missing segments are NOT rebuilt; residues next to "
+        rep.warn(f"Chain break at {line}. Missing segments are NOT rebuilt; residues next to "
                  "the gap get artificial termini.")
 
     # -- drop residues PDB2PQR cannot handle (incomplete backbone at chain gaps/ends).
@@ -737,7 +737,7 @@ def prepare_receptor(
             rep.info("Meeko refused the receptor on the strict first pass; retrying with "
                      "--allow_bad_res to drop problematic residues and keep the rest.")
             for res_id, dist in _annotate_distances(bad_res, prepared, hetero):
-                near = " (NEAR the extracted ligand — may affect your binding site!)" if dist is not None and dist < 10 else ""
+                near = " (NEAR the extracted ligand, may affect your binding site!)" if dist is not None and dist < 10 else ""
                 dist_text = f", {dist:.1f} A from nearest extracted ligand" if dist is not None else ""
                 rep.warn(f"Residue {res_id} dropped by Meeko (template mismatch{dist_text}){near}")
             if reason and not bad_res:
@@ -749,7 +749,7 @@ def prepare_receptor(
                 for res_id, dist in _annotate_distances(dropped, prepared, hetero):
                     if res_id in bad_res:
                         continue  # already reported above
-                    near = " (NEAR the extracted ligand — may affect your binding site!)" if dist is not None and dist < 10 else ""
+                    near = " (NEAR the extracted ligand, may affect your binding site!)" if dist is not None and dist < 10 else ""
                     dist_text = f", {dist:.1f} A from nearest extracted ligand" if dist is not None else ""
                     rep.warn(f"Residue {res_id} dropped by Meeko --allow_bad_res{dist_text}{near}")
         # If Meeko still crashes on a specific residue (physically broken geometry — alt-conf
@@ -757,7 +757,7 @@ def prepare_receptor(
         # residue by hand and try one more time.
         if (code != 0 or not pdbqt.exists()) and (crash_res := _meeko_crashed_on(output)):
             dist = next((d for rid, d in _annotate_distances([crash_res], prepared, hetero)), None)
-            near = " (NEAR the extracted ligand — may affect your binding site!)" if dist is not None and dist < 10 else ""
+            near = " (NEAR the extracted ligand, may affect your binding site!)" if dist is not None and dist < 10 else ""
             dist_text = f", {dist:.1f} A from nearest extracted ligand" if dist is not None else ""
             rep.warn(f"Residue {crash_res} removed: physically broken geometry that Meeko cannot "
                      f"process (likely a disordered side chain from the X-ray data){dist_text}{near}.")

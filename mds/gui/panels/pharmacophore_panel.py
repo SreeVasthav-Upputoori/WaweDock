@@ -169,8 +169,8 @@ class PharmacophorePanel(QWidget):
             widget.setEnabled(has)
         summary = ", ".join(f"{n}×{kind}" for kind, n in sorted(pharmacophore.counts().items()))
         self.status.setText(f"{len(pharmacophore)} feature(s) from {pharmacophore.source}"
-                            + (f" — {summary}." if has else
-                               " — none of its interactions define a ligand-side feature."))
+                            + (f": {summary}." if has else
+                               ". None of its interactions define a ligand-side feature."))
         if self.show_in_viewer.isChecked():
             self.display_requested.emit(pharmacophore, True)
 
@@ -197,7 +197,7 @@ class PharmacophorePanel(QWidget):
         self.matches.setSortingEnabled(False)
         self.matches.setRowCount(len(results))
         for row, ((name, rank), result) in enumerate(results):
-            missed = ", ".join(sorted({f.label for f in result.missed()})) or "—"
+            missed = ", ".join(sorted({f.label for f in result.missed()})) or "-"
             cells = [QTableWidgetItem(str(name)), _NumItem(rank, str(rank)),
                      _NumItem(result.recovery, f"{result.recovery * 100:.0f}%"),
                      _NumItem(result.n_matched, f"{result.n_matched} / {len(result.matches)}"),

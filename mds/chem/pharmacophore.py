@@ -180,7 +180,7 @@ def derive(contacts: list[InteractionContact], pose: Chem.Mol, *,
         atoms = tuple(sorted(contact.ligand_atoms))
         if max(atoms) >= pose.GetNumAtoms():
             raise ValueError(f"Interaction references atom {max(atoms)}, outside the pose's "
-                             f"{pose.GetNumAtoms()} atoms — pose and interactions do not match")
+                             f"{pose.GetNumAtoms()} atoms; pose and interactions do not match")
         residues = merged.setdefault((kind, atoms), [])
         if contact.residue not in residues:
             residues.append(contact.residue)

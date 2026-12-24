@@ -1,4 +1,13 @@
-"""Workspace navigation around one persistent molecular viewer."""
+"""Workspace navigation around one persistent molecular viewer.
+
+The user navigates by *category* (Structure, Ligands, Docking, Interactions,
+Pharmacophores, Analysis), shown in the window chrome by
+:class:`mds.gui.brand.CategoryBar`.  Internally the window still has three
+*stages*, which decide which docks are on screen and how the viewer is shared;
+several categories map onto one stage because they do the same thing to the
+layout.  ``CATEGORY_STAGE`` is that mapping, and ``select`` still takes a stage,
+so the layout save/restore and the docking steps are unchanged.
+"""
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QSplitter, QTabBar, QVBoxLayout, QWidget
 
@@ -8,18 +17,30 @@ STAGES = (
     ("3  Review", "Browse poses with a locked reference and inspect their analysis."),
 )
 
+#: Category index (see ``brand.CATEGORIES``) -> stage index (see ``STAGES``).
+CATEGORY_STAGE = (0, 0, 1, 2, 2, 2)
+
+#: The category to show when a stage is reached some other way, such as by a
+#: docking step or by restoring a saved layout.
+STAGE_CATEGORY = (0, 2, 3)
+
 
 class WorkspaceHost(QWidget):
     workspace_changed = Signal(int)
 
     def __init__(self, viewport, parent=None):
         super().__init__(parent)
+        # The stage bar is the state machine, not the visible navigation: the
+        # category strip in the window chrome drives it. Keeping it as a QTabBar
+        # keeps stage selection, signals and index clamping in one place.
         self.tabs = QTabBar()
         self.tabs.setExpanding(False)
         self.tabs.setDocumentMode(True)
         self.tabs.setDrawBase(False)
         for title, _description in STAGES:
             self.tabs.addTab(title)
+        self.tabs.hide()
+        self.nav = None
         self.stage_title = QLabel()
         self.stage_title.setObjectName("workspaceStageTitle")
         self.stage_title.setStyleSheet("font-size: 15px; font-weight: 600;")
@@ -28,7 +49,7 @@ class WorkspaceHost(QWidget):
         self.stage_description.setStyleSheet("color: palette(mid);")
         self.stage_description.setWordWrap(True)
         intro = QVBoxLayout()
-        intro.setContentsMargins(8, 4, 8, 0)
+        intro.setContentsMargins(10, 6, 10, 0)
         intro.setSpacing(1)
         intro.addWidget(self.stage_title)
         intro.addWidget(self.stage_description)
@@ -41,11 +62,15 @@ class WorkspaceHost(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
-        layout.addWidget(self.tabs)
         layout.addLayout(intro)
         layout.addWidget(self.splitter, 1)
         self.tabs.currentChanged.connect(self._changed)
         self._update_stage_text(0)
+
+    def set_nav(self, nav):
+        """Give the host the visible navigation, so focus mode can hide it."""
+        self.nav = nav
+        self._update_visibility()
 
     def set_results(self, results):
         self._results = results
@@ -66,7 +91,10 @@ class WorkspaceHost(QWidget):
         self.stage_description.setText(description)
 
     def _update_visibility(self):
-        self.tabs.setVisible(not self._focus)
+        if self.nav is not None:
+            self.nav.setVisible(not self._focus)
+        self.stage_title.setVisible(not self._focus)
+        self.stage_description.setVisible(not self._focus)
         if self._results is not None:
             self._results.setVisible(self.tabs.currentIndex() == 2 and not self._focus)
 
@@ -75,4 +103,5 @@ class WorkspaceHost(QWidget):
         self._update_visibility()
 
     def select(self, index):
+        """Select a *stage*. Use ``CATEGORY_STAGE`` to go from a category."""
         self.tabs.setCurrentIndex(index)

@@ -113,7 +113,7 @@ def test_review_bar_position_detail_and_shortcut_gating(qapp):
     bar=PoseReviewBar(); steps=[]; bar.step_requested.connect(steps.append)
     try:
         bar.set_position(2,6,'caffeine #3 · -5.08 kcal/mol')
-        assert bar.position.text()=='Pose 3 / 6 — caffeine #3 · -5.08 kcal/mol'
+        assert bar.position.text()=='Pose 3 / 6: caffeine #3 · -5.08 kcal/mol'
         bar.set_position(-1,6,'ignored')
         assert bar.position.text()=='Pose 0 / 6'
         bar.set_position(1,6,'caffeine #2 · -5.12 kcal/mol')

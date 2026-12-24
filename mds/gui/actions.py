@@ -48,7 +48,7 @@ class ActionRegistry:
 
         if planned_phase is not None:
             action.setEnabled(False)
-            tip = f"{tip + ' — ' if tip else ''}Planned — Phase {planned_phase}"
+            tip = f"{tip + '. ' if tip else ''}Planned: Phase {planned_phase}"
         elif slot is not None:
             signal = action.toggled if checkable else action.triggered
             signal.connect(slot)

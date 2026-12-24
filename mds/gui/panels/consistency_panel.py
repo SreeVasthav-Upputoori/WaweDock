@@ -26,7 +26,7 @@ COLUMNS = [
                     f"≥ {VERDICT_THRESHOLDS['partial']:.2f}. These weights and cut-offs are "
                     "conventions for ordering the list, not a fitted model."),
     ("RMSD (Å)", "Heavy-atom RMSD to the reference, symmetry-aware and measured where the "
-                      "poses sit — nothing is re-superposed. Blank when the ligand differs "
+                      "poses sit; nothing is re-superposed. Blank when the ligand differs "
                       "from the reference."),
     ("MCS RMSD (Å)", "RMSD over the largest substructure the pose and the reference share, "
                           "so a different ligand can still be compared on the common scaffold."),
@@ -36,7 +36,7 @@ COLUMNS = [
     ("Features", "Reference pharmacophore features the pose reproduces within tolerance, "
                  "matched only within their own kind."),
     ("Centroid Δ (Å)", "Distance between the two poses' heavy-atom centroids."),
-    ("Axis °", "Angle between the two long axes, folded into 0–90°. Blank when a "
+    ("Axis °", "Angle between the two long axes, folded into 0 to 90°. Blank when a "
                     "ligand is too isotropic for its long axis to mean anything."),
     ("Volume (%)", "Overlap of the two poses' van der Waals volumes where they actually sit."),
     ("USR", "Shape similarity of the conformers. Position-independent by construction, so it is "
@@ -189,11 +189,11 @@ class ConsistencyPanel(QWidget):
         self.reference.blockSignals(True)
         self.reference.clear()
         if self.c.reference is not None:
-            self.reference.addItem(f"Co-crystal ligand — {self.c.reference_name}", "crystal")
+            self.reference.addItem(f"Co-crystal ligand: {self.c.reference_name}", "crystal")
         if self._pose_reference is not None:
             outcome, index = self._pose_reference
             self.reference.addItem(
-                f"Docked pose — {outcome.name} #{outcome.poses[index].rank}", "pose")
+                f"Docked pose: {outcome.name} #{outcome.poses[index].rank}", "pose")
         if previous is not None:
             position = self.reference.findData(previous)
             if position >= 0:
@@ -284,7 +284,7 @@ class ConsistencyPanel(QWidget):
         if not running and self._awaiting:
             # _ready clears the flag, so reaching here means the job failed or was cancelled.
             self._awaiting = False
-            self.status.setText("Comparison stopped before any result arrived — see the Log, "
+            self.status.setText("Comparison stopped before any result arrived. See the Log, "
                                 "then try again.")
 
     def _ready(self, reference_label: str, results: list) -> None:
@@ -303,16 +303,16 @@ class ConsistencyPanel(QWidget):
                 _NumItem(r.mcs_rmsd, "" if r.mcs_rmsd is None else f"{r.mcs_rmsd:.2f}"),
                 _NumItem(r.mcs_fraction, f"{r.mcs_atoms} atoms ({r.mcs_fraction:.0%})"),
                 _NumItem(r.ifp_tanimoto,
-                         "—" if r.ifp_tanimoto is None else f"{r.ifp_tanimoto:.2f}"),
+                         "-" if r.ifp_tanimoto is None else f"{r.ifp_tanimoto:.2f}"),
                 _NumItem(r.feature_recovery,
-                         "—" if r.feature_recovery is None
+                         "-" if r.feature_recovery is None
                          else f"{r.matched_features} / {r.reference_features}"),
                 _NumItem(r.centroid_shift,
                          "" if r.centroid_shift is None else f"{r.centroid_shift:.2f}"),
-                _NumItem(r.axis_angle, "—" if r.axis_angle is None else f"{r.axis_angle:.0f}"),
+                _NumItem(r.axis_angle, "-" if r.axis_angle is None else f"{r.axis_angle:.0f}"),
                 _NumItem(r.volume_overlap,
-                         "—" if r.volume_overlap is None else f"{r.volume_overlap:.0f}"),
-                _NumItem(r.usr, "—" if r.usr is None else f"{r.usr:.2f}"),
+                         "-" if r.volume_overlap is None else f"{r.volume_overlap:.0f}"),
+                _NumItem(r.usr, "-" if r.usr is None else f"{r.usr:.2f}"),
             ]
             cells[0].setData(Qt.ItemDataRole.UserRole, row)
             colour = _VERDICT_COLORS.get(r.verdict)
@@ -350,7 +350,7 @@ class ConsistencyPanel(QWidget):
             body = "<br>".join(items) if items else "<i>none</i>"
             return f"<p><b>{title}</b><br>{body}</p>"
 
-        parts = [f"<p><b>{result.label}</b> — {result.verdict} "
+        parts = [f"<p><b>{result.label}</b>: {result.verdict} "
                  f"(consensus {result.consensus:.2f})</p>"]
         if result.ifp_tanimoto is not None:
             parts += [block("Reference contacts kept", result.conserved),

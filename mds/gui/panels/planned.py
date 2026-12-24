@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 class PlannedFeaturePanel(QWidget):
     def __init__(self, title: str, phase: int, description: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        label = QLabel(f"<b>{title}</b><br><br>Planned — Phase {phase}<br><br>{description}")
+        label = QLabel(f"<b>{title}</b><br><br>Planned: Phase {phase}<br><br>{description}")
         label.setWordWrap(True)
         label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         label.setEnabled(False)

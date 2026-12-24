@@ -172,10 +172,10 @@ def test_workspace_replaces_results_dock_and_restores_setup(qapp, settings):
         window.actions_['analyse.results'].trigger()
         assert window.workspace.tabs.currentIndex() == 2
         window.actions_['view.fullscreen'].setChecked(True)
-        assert window.results_panel.isHidden() and window.workspace.tabs.isHidden()
+        assert window.results_panel.isHidden() and window.category_bar.isHidden()
         window.actions_['view.exit_fullscreen'].trigger()
         assert not window.results_panel.isHidden()
-        assert not window.workspace.tabs.isHidden()
+        assert not window.category_bar.isHidden()
     finally:
         window.close()
 
@@ -203,7 +203,7 @@ def test_session_and_named_layout_restore_workspace(qapp, tmp_path):
 
 def _position(bar) -> str:
     """The 'n / total' part of the readout, without the ligand/score detail."""
-    return bar.position.text().removeprefix('Pose ').split(' — ')[0]
+    return bar.position.text().removeprefix('Pose ').split(': ')[0]
 
 
 def test_review_navigation_follows_filtered_sorted_pose_rows(panel):
@@ -230,6 +230,6 @@ def test_review_readout_names_the_selected_pose(panel):
     bar=panel.review_bar
     outcome,pose_index=panel._current_pose
     pose=outcome.poses[pose_index]
-    assert bar.position.text()==f'Pose 1 / 3 — {outcome.name} #{pose.rank} · {pose.score:.2f} kcal/mol'
+    assert bar.position.text()==f'Pose 1 / 3: {outcome.name} #{pose.rank} · {pose.score:.2f} kcal/mol'
     panel.table.clearSelection()
     assert bar.position.text()=='Pose 0 / 3'      # no detail without a selected pose

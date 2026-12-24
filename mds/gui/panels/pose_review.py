@@ -10,7 +10,7 @@ from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QMenu,
                                QToolButton, QVBoxLayout, QWidget)
 
-NO_REFERENCE_HINT = ("No reference ligand yet — prepare a receptor with a co-crystal ligand, or "
+NO_REFERENCE_HINT = ("No reference ligand yet. Prepare a receptor with a co-crystal ligand, or "
                      "right-click any ligand in Project Explorer ▸ Use as pose reference.")
 LOCK_TIP = ("Keep the chosen reference visible and hide the other references while browsing poses. "
             "Reference coordinates are never changed.")
@@ -139,7 +139,7 @@ class PoseReviewBar(QWidget):
 
     def set_position(self, index, total, detail=""):
         shown = f"{index+1 if index >= 0 else 0} / {total}"
-        self.position.setText(f"Pose {shown}" + (f" — {detail}" if detail and index >= 0 else ""))
+        self.position.setText(f"Pose {shown}" + (f": {detail}" if detail and index >= 0 else ""))
         self.previous.setEnabled(index > 0)
         self.next.setEnabled(0 <= index < total-1)
         self.fit.setEnabled(total > 0)

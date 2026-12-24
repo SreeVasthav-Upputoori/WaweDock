@@ -104,7 +104,7 @@ class InteractionsPanel(QWidget):
         self._current = (outcome, pose_index)
         self.table.setRowCount(0)
         self._diagram_stack.setCurrentWidget(self._placeholder)
-        self._placeholder.setText("<i>No diagram yet — click Analyse Interactions.</i>")
+        self._placeholder.setText("<i>No diagram yet. Click Analyse Interactions.</i>")
         self.status.setText(f"Ready to analyse {outcome.name} pose #{outcome.poses[pose_index].rank}.")
 
     def _analyse(self) -> None:
@@ -314,7 +314,7 @@ class ResultsPanel(QWidget):
         refs = [o.reference_rmsd[0] for o in ok if o.reference_rmsd and o.reference_rmsd[0] is not None]
         if refs:
             verdict = "SUCCESS (<2 Å)" if refs[0] < 2.0 else "NOT reproduced (≥2 Å)"
-            text += f" · redocking top-pose RMSD {refs[0]:.2f} Å — {verdict}"
+            text += f" · redocking top-pose RMSD {refs[0]:.2f} Å, {verdict}"
         if failed:
             text += f" · {len(failed)} failed: " + "; ".join(failed)
         self.summary.setText(text)

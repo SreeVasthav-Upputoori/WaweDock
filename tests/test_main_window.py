@@ -105,10 +105,32 @@ def test_workspaces_explain_the_current_stage_and_reduce_results_clutter(window)
 
 
 def test_workspace_has_one_clear_navigation_bar(window):
-    assert [window.workspace.tabs.tabText(i) for i in range(3)] == [
-        "1  Prepare", "2  Dock", "3  Review"
+    # The category strip is the only navigation on screen; the stage bar behind it
+    # is state, not a second row of tabs for the user to choose between.
+    bar = window.category_bar
+    assert [bar.tabs.tabText(i) for i in range(bar.tabs.count())] == [
+        "Structure", "Ligands", "Docking", "Interactions", "Pharmacophores", "Analysis"
     ]
+    assert window.workspace.tabs.isHidden()
     assert not window.findChild(type(window.workspace.stage_title), "commandSearch")
+
+
+def test_each_category_opens_the_stage_it_belongs_to(window):
+    stages = []
+    for category in range(window.category_bar.tabs.count()):
+        window.category_bar.select(category)
+        stages.append(window.workspace.tabs.currentIndex())
+    assert stages == [0, 0, 1, 2, 2, 2]
+
+
+def test_choosing_a_category_that_shares_a_stage_does_not_move_the_strip(window):
+    # Pharmacophores and Analysis both review results. Selecting one must not snap
+    # the strip back to Interactions just because the stage did not change.
+    window.category_bar.select(4)
+    assert window.category_bar.current() == 4
+    window.category_bar.select(5)
+    assert window.category_bar.current() == 5
+    assert window.workspace.tabs.currentIndex() == 2
 
 
 def test_molecular_fullscreen_restores_panels_and_maximised_window(window):

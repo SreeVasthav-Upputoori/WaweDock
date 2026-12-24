@@ -118,7 +118,7 @@ def test_comparison_ranks_poses_by_consensus(panel):
 def test_the_interaction_axis_reports_why_it_is_unavailable(panel):
     """With no prepared receptor the fingerprint cannot run; it must say so, not score zero."""
     tab = _compare(_with_crystal_reference(panel))
-    assert tab.table.item(0, 6).text() == "—"
+    assert tab.table.item(0, 6).text() == "-"
     notes = tab.table.item(0, 0).toolTip()
     assert "Interaction axis unavailable" in notes
     # The remaining axes still rank the on-site pose as conserved.
@@ -165,9 +165,9 @@ def test_switching_axes_off_leaves_their_columns_blank(panel):
     tab.features.setChecked(False)
     _compare(tab)
     row = next(r for r in range(tab.table.rowCount()) if tab.table.item(r, 0).text() == "on site #1")
-    assert tab.table.item(row, 10).text() == "—"      # Volume (%)
-    assert tab.table.item(row, 11).text() == "—"      # USR
-    assert tab.table.item(row, 7).text() == "—"       # Features
+    assert tab.table.item(row, 10).text() == "-"      # Volume (%)
+    assert tab.table.item(row, 11).text() == "-"      # USR
+    assert tab.table.item(row, 7).text() == "-"       # Features
 
 
 def test_results_for_a_changed_pose_list_are_ignored(panel):

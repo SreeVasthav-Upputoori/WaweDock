@@ -24,7 +24,7 @@ from PySide6.QtCore import QSettings, QStandardPaths, QTimer, Qt, QUrl, qVersion
 from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QDragEnterEvent, QDropEvent,
                            QIcon, QKeySequence, QPixmap)
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QInputDialog, QLabel,
-                               QMainWindow, QMenu, QMessageBox, QStyle, QTableWidget,
+                               QMainWindow, QMenu, QMessageBox, QTableWidget,
                                QTableWidgetItem, QToolBar, QVBoxLayout, QDialog, QWidget)
 
 from mds import APP_NAME, __version__
@@ -32,6 +32,8 @@ from mds.chem.workflow import LigandOutcome
 from mds.core.paths import assets_dir
 from mds.core.startup import default_log_dir
 from mds.gui.actions import ActionRegistry
+from mds.gui.brand import BrandHeader, CategoryBar
+from mds.gui.icons import line_icon
 from mds.gui.controller import Controller
 from mds.gui.layouts import LAYOUT_VERSION, LayoutManager
 from mds.gui.panels.docking_panel import DockingPanel
@@ -45,9 +47,9 @@ from mds.gui.panels.results_panel import ReportPanel, ResultsPanel
 from mds.gui.panels.similarity_dialog import SimilarityDialog
 from mds.gui.panels.run_comparison_dialog import RunComparisonDialog
 from mds.gui.status_bar import StudioStatusBar
-from mds.gui.theme import Theme, apply_theme
+from mds.gui.theme import Theme, apply_theme, tokens_for
 from mds.gui.viewport import ViewportHost
-from mds.gui.workspaces import WorkspaceHost
+from mds.gui.workspaces import CATEGORY_STAGE, STAGE_CATEGORY, WorkspaceHost
 from mds.jobs import JobRunner
 from mds.jobs.diagnostics import JobSystemSelfTest
 from mds.project import Project
@@ -62,11 +64,29 @@ SCIENTIFIC_NOTICE = (
     "<p>Docking scores produced by this software are <b>predictions</b> from an empirical "
     "scoring function (AutoDock Vina, reported in kcal/mol). They are not experimentally "
     "measured binding affinities and are not evidence of biological activity.</p>"
-    "<p>Protein–ligand contacts shown are <b>calculated, distance-based candidates</b> and "
+    "<p>Protein and ligand contacts shown are <b>calculated, distance-based candidates</b> and "
     "must be distinguished from experimentally verified interactions.</p>"
     "<p>Protonation states, tautomers, side-chain rebuilding and the chosen binding site are "
     "assumptions that affect results; validate a target by redocking its co-crystal ligand.</p>"
 )
+
+
+#: Action key -> icon in :mod:`mds.gui.icons`. These replace Qt's platform
+#: pixmaps, which bring the Windows shell's own colours into the window.
+ACTION_ICONS = {
+    "file.new": "new",
+    "file.open": "open",
+    "file.save": "save",
+    "file.open_structure": "structure",
+    "file.fetch_pdb": "download",
+    "edit.undo": "undo",
+    "edit.redo": "redo",
+    "docking.box": "box",
+    "docking.run": "play",
+    "docking.cancel": "stop",
+    "view.reset_camera": "reset",
+    "view.fullscreen": "fullscreen",
+}
 
 
 def app_icon() -> QIcon:
@@ -104,6 +124,8 @@ class MainWindow(QMainWindow):
         self._restoring_workspace = False
         self._focus_state = None
         self._similarity_dialog: SimilarityDialog | None = None
+        # Guards the two-way link between the category strip and the stage.
+        self._syncing_category = False
 
         self._build_central(use_viewer)
         self._pose_review = PoseReviewSession(self.viewer) if self.viewer is not None else None
@@ -111,6 +133,7 @@ class MainWindow(QMainWindow):
         self._build_docks()
         self._build_actions()
         self._build_menus()
+        self._build_chrome()
         self._build_toolbars()
         self._connect_signals()
 
@@ -266,7 +289,7 @@ class MainWindow(QMainWindow):
         self.dock_selection = self._add_dock(self.selection_panel, "Selection & Cleanup", "dockSelection", left)
         self.dock_docking = self._add_dock(self.docking_panel, "Docking Setup", "dockDocking", right)
         self.health_panel = ProteinHealthPanel(self.controller)
-        self.dock_health = self._add_dock(self.health_panel, "Prepare Receptor — Diagnostics", "dockProteinHealth", right)
+        self.dock_health = self._add_dock(self.health_panel, "Prepare Receptor: Diagnostics", "dockProteinHealth", right)
         # Keep diagnostic controls readable when this dock is first opened.
         self.dock_health.setMinimumWidth(360)
         self.dock_properties = self._add_dock(self.properties, "Properties", "dockProperties", right)
@@ -288,24 +311,21 @@ class MainWindow(QMainWindow):
         self.resizeDocks([self.dock_project, self.dock_docking], [220, 340], Qt.Orientation.Horizontal)
         logging.getLogger("mds").addHandler(self.log_panel.handler)
 
-    def _icon(self, pixmap: QStyle.StandardPixmap) -> QIcon:
-        return self.style().standardIcon(pixmap)
-
     def _build_actions(self) -> None:
-        a, sp, c = self.actions_, QStyle.StandardPixmap, self.controller
+        a, c = self.actions_, self.controller
         sk = QKeySequence.StandardKey
         # File
-        a.add("file.new", "&New Project…", slot=self._new_project, shortcut=sk.New, icon=self._icon(sp.SP_FileIcon))
+        a.add("file.new", "&New Project…", slot=self._new_project, shortcut=sk.New)
         a.add("file.open", "&Open Project…", slot=self._open_project, shortcut=sk.Open,
-              icon=self._icon(sp.SP_DialogOpenButton))
+              )
         a.add("file.save", "&Save Project", slot=self._save_project, shortcut=sk.Save,
-              icon=self._icon(sp.SP_DialogSaveButton))
+              )
         a.add("file.save_as", "Save Project &As (copy)…", slot=self._save_project_as, shortcut=sk.SaveAs)
         a.add("file.archive", "Archive Project (zip)…", slot=self._archive_project)
         a.add("file.open_structure", "Open &Structure…", slot=self._open_structure, shortcut="Ctrl+Shift+O",
-              icon=self._icon(sp.SP_DirOpenIcon), tip="Open a PDB or mmCIF protein structure")
+              tip="Open a PDB or mmCIF protein structure")
         a.add("file.fetch_pdb", "Fetch from &PDB…", slot=self._fetch_pdb, shortcut="Ctrl+Shift+P",
-              icon=self._icon(sp.SP_ArrowDown), tip="Download a structure from the RCSB Protein Data Bank")
+              tip="Download a structure from the RCSB Protein Data Bank")
         a.add("file.import_ligands", "&Import Ligands…", slot=lambda: self.docking_panel._import_file(), shortcut="Ctrl+I")
         a.add("file.export_image", "Export &Image…", slot=self._export_image)
         a.add("file.exit", "E&xit", slot=self.close, shortcut=sk.Quit)
@@ -437,14 +457,66 @@ class MainWindow(QMainWindow):
         m.addAction(a["window.reset_layout"])
         menu("&Help", ["help.guide", "help.notice", None, "help.about"])
 
+    def _build_chrome(self) -> None:
+        """Stack the identity band, the menu bar and the category strip on top.
+
+        ``setMenuWidget`` replaces the window's menu-bar slot with one widget, so
+        all three scroll off together in focus mode and the ink band always sits
+        flush with the top of the window.
+        """
+        self.brand_header = BrandHeader(APP_NAME)
+        self.category_bar = CategoryBar()
+        self.chrome = QWidget()
+        self.chrome.setObjectName("windowChrome")
+        column = QVBoxLayout(self.chrome)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.brand_header)
+        # setMenuWidget clears the window's menu-bar slot, so Qt forgets this bar
+        # and menuBar() would hand out a fresh, empty one. Keep our own reference
+        # and return it from menuBar() instead.
+        self.menu_bar = self.menuBar()
+        column.addWidget(self.menu_bar)
+        column.addWidget(self.category_bar)
+        self.setMenuWidget(self.chrome)
+        self.workspace.set_nav(self.category_bar)
+        self.brand_header.set_project("")
+
+    def menuBar(self):  # noqa: N802 - Qt's name
+        """The real menu bar, which lives inside the chrome from ``_build_chrome``."""
+        bar = getattr(self, "menu_bar", None)
+        return super().menuBar() if bar is None else bar
+
+    def _refresh_icons(self) -> None:
+        """Draw the action icons in the current theme's colour."""
+        colour = tokens_for(self.current_theme()).ink_2
+        ratio = self.devicePixelRatioF() or 1.0
+        for key, name in ACTION_ICONS.items():
+            self.actions_[key].setIcon(line_icon(name, colour, 16, ratio))
+
+    def _category_selected(self, index: int) -> None:
+        """A category click picks the stage that category belongs to."""
+        if self._syncing_category:
+            return
+        self.workspace.select(CATEGORY_STAGE[index])
+
+    def _sync_category(self, stage: int) -> None:
+        """Follow a stage change that did not come from the category strip.
+
+        Several categories share a stage, so the strip only moves when the
+        current category no longer belongs to the stage being shown.
+        """
+        if CATEGORY_STAGE[self.category_bar.current()] == stage:
+            return
+        self._syncing_category = True
+        try:
+            self.category_bar.select(STAGE_CATEGORY[stage])
+        finally:
+            self._syncing_category = False
+
     def _build_toolbars(self) -> None:
-        a, sp = self.actions_, QStyle.StandardPixmap
-        icons = {"docking.box": sp.SP_FileDialogDetailedView,
-                 "docking.run": sp.SP_MediaPlay, "docking.cancel": sp.SP_MediaStop,
-                 "view.reset_camera": sp.SP_BrowserReload,
-                 "view.fullscreen": sp.SP_TitleBarMaxButton}
-        for key, icon in icons.items():
-            a[key].setIcon(self._icon(icon))
+        a = self.actions_
+        self._refresh_icons()
         tb = QToolBar("Workspace", self)
         tb.setObjectName("toolbarWorkspace")
         tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
@@ -456,11 +528,16 @@ class MainWindow(QMainWindow):
             for key in keys:
                 tb.addAction(a[key])
         self.addToolBar(tb)
+        run_button = tb.widgetForAction(a["docking.run"])
+        if run_button is not None:
+            run_button.setProperty("primary", True)
         self.toolbars_menu.addAction(tb.toggleViewAction())
 
     def _connect_signals(self) -> None:
         c, ex = self.controller, self.project_explorer
         self.workspace.workspace_changed.connect(self._on_workspace_changed)
+        self.workspace.workspace_changed.connect(self._sync_category)
+        self.category_bar.category_changed.connect(self._category_selected)
         self.docking_panel.step_activated.connect(self._activate_docking_step)
         self.docking_panel.results_requested.connect(self.actions_["analyse.results"].trigger)
         self.docking_panel.protein_health_requested.connect(self._show_protein_health)
@@ -481,6 +558,7 @@ class MainWindow(QMainWindow):
         c.message.connect(lambda m: self.status.showMessage(m, 8000))
         c.error.connect(self._show_error)
         c.project_changed.connect(self._update_title)
+        c.project_changed.connect(self._update_brand_project)
         c.project_changed.connect(self._remember_current_project)
         c.structure_loaded.connect(self._on_structure_loaded)
         c.structure_edited.connect(self._on_structure_edited)
@@ -860,6 +938,7 @@ class MainWindow(QMainWindow):
             apply_theme(app, theme)
         self.settings.setValue("appearance/theme", theme.value)
         self.actions_[f"view.theme.{theme.value}"].setChecked(True)
+        self._refresh_icons()
 
     def _toggle_theme(self) -> None:
         self.set_theme(Theme.LIGHT if self.current_theme() is Theme.DARK else Theme.DARK)
@@ -870,7 +949,8 @@ class MainWindow(QMainWindow):
             for widget in self.findChildren(QDockWidget) + self.findChildren(QToolBar):
                 widget.hide()
             self.workspace.set_focus_mode(True)
-            self.menuBar().hide()
+            self.chrome.hide()
+            self.menu_bar.hide()
             self.statusBar().hide()
             self.showFullScreen()
         elif not on and self._focus_state is not None:
@@ -879,7 +959,8 @@ class MainWindow(QMainWindow):
             self.showMaximized() if maximized else self.showNormal()
             self.restoreState(state)
             self.workspace.set_focus_mode(False)
-            self.menuBar().show()
+            self.chrome.show()
+            self.menu_bar.show()
             self.statusBar().show()
 
     def _on_item_selected(self, title: str, props: dict) -> None:
@@ -895,9 +976,13 @@ class MainWindow(QMainWindow):
         box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         box.open()
 
+    def _update_brand_project(self) -> None:
+        p = self.controller.project
+        self.brand_header.set_project(p.name if p else "")
+
     def _update_title(self) -> None:
         p = self.controller.project
-        self.setWindowTitle(f"{p.name} — {APP_NAME}" if p else APP_NAME)
+        self.setWindowTitle(f"{p.name} - {APP_NAME}" if p else APP_NAME)
 
     # ---- file actions
     def _start_dir(self) -> str:
@@ -1349,7 +1434,7 @@ class MainWindow(QMainWindow):
                     "<p><small>AutoDock Vina (Apache-2.0), RDKit (BSD), Meeko (LGPL), Gemmi (MPL-2.0), "
                     "PDB2PQR/PROPKA, ProLIF (Apache-2.0), 3Dmol.js (BSD-3).<br>"
                     "Interaction analysis additionally needs Open Babel (GPL-2.0), installed "
-                    "separately — it is not included in this program.</small></p>" + SCIENTIFIC_NOTICE)
+                    "separately; it is not included in this program.</small></p>" + SCIENTIFIC_NOTICE)
         box.exec()
 
     # ======================================================= drag & drop

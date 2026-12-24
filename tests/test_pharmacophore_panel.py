@@ -113,7 +113,7 @@ def test_scoring_ranks_poses_by_feature_recovery(panel, monkeypatch):
     assert tab.matches.item(0, 0).text() == "on site"
     assert tab.matches.item(0, 2).text() == "100%"
     assert tab.matches.item(0, 3).text() == "3 / 3"
-    assert tab.matches.item(0, 4).text() == "—"
+    assert tab.matches.item(0, 4).text() == "-"
     assert tab.matches.item(1, 0).text() == "off site"
     assert tab.matches.item(1, 2).text() == "0%"
     assert set(tab.matches.item(1, 4).text().split(", ")) == {

@@ -98,7 +98,7 @@ def build_context_menu(viewer, state: dict) -> QMenu:
                 select.addAction(label, lambda _on=False, m=mode: viewer._call(
                     "selectContextTarget", name, state["atomIndex"], m))
         else:
-            menu.addSection("Read-only overlay — edit the imported structure")
+            menu.addSection("Read-only overlay. Edit the imported structure")
 
     background = menu.addMenu("Background Settings")
     group = QActionGroup(background)

@@ -1,4 +1,11 @@
-"""Light and dark application themes.
+"""Light and dark application themes built on the WaweDock identity.
+
+The palette is the logo's: electric blue ``#064DFF``, ink ``#171717`` and white
+(see ``tools/make_logo.py`` and ``mds/assets/wavedock.svg``).  Ink carries the
+window chrome; the blue is reserved for what the user can act on, so a blue
+element in the interface always means "this does something" or "this is
+selected".  That keeps blue free to mean *site box* and *nitrogen* in the 3D
+viewer without the chrome competing with it.
 
 Uses Qt's *Fusion* style with an explicit ``QPalette`` so both themes look
 identical on every Windows version, independent of the OS colour scheme.
@@ -6,6 +13,7 @@ identical on every Windows version, independent of the OS colour scheme.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import Enum
 
 from PySide6.QtGui import QColor, QPalette
@@ -17,47 +25,275 @@ class Theme(str, Enum):
     DARK = "dark"
 
 
-_COMMON_QSS = """
-QDockWidget::title { padding: 4px 6px; font-weight: 600; }
-QToolBar { spacing: 2px; }
-QTreeView, QTableView, QPlainTextEdit { border: none; }
-QStatusBar QLabel { padding: 0 6px; }
-"""
+#: The logo's blue. Never dimmed: it is the one saturated colour in the app.
+BRAND = "#064DFF"
+#: The wordmark's ink, used for window chrome and body text.
+INK = "#171717"
 
 
-def _dark_palette() -> QPalette:
-    window = QColor(45, 47, 51)
-    base = QColor(30, 31, 34)
-    text = QColor(220, 222, 226)
-    disabled = QColor(120, 122, 128)
-    accent = QColor(64, 140, 230)
+@dataclass(frozen=True)
+class Tokens:
+    """Every colour the stylesheet uses, named by role rather than by value."""
 
+    brand: str            # actions, selection, focus
+    brand_deep: str       # the pressed/hover state of brand
+    brand_tint: str       # a wash of brand behind a hovered or open control
+    chrome: str           # the identity band at the top of the window
+    chrome_fg: str
+    chrome_dim: str       # secondary text on the chrome band
+    paper: str            # panel and field backgrounds
+    surface: str          # dock titles, table headers, status bar
+    ink: str              # body text
+    ink_2: str            # secondary text
+    ink_3: str            # labels, units, disabled
+    rule: str             # borders
+    rule_soft: str        # table row separators
+    row_sel: str          # selected table row
+    ok: str
+    warn: str
+    bad: str
+
+
+LIGHT = Tokens(
+    brand=BRAND, brand_deep="#0A3BB8", brand_tint="#E8EEFF",
+    chrome=INK, chrome_fg="#FFFFFF", chrome_dim="#A3A6AD",
+    paper="#FFFFFF", surface="#F6F7FA",
+    ink=INK, ink_2="#4A4C52", ink_3="#73767E",
+    rule="#DCDFE6", rule_soft="#EBEDF2", row_sel="#F4F4F5",
+    ok="#128A4E", warn="#B26A00", bad="#C62828",
+)
+
+# The brand blue is too dark to read on a near-black panel, so dark mode keeps
+# the same hue and lifts its lightness. Everything else is a considered value,
+# not an inversion of the light palette.
+DARK = Tokens(
+    brand="#5B8CFF", brand_deep="#7BA4FF", brand_tint="#1B2744",
+    chrome="#0E0E0F", chrome_fg="#FFFFFF", chrome_dim="#8B8E96",
+    paper="#1C1D20", surface="#232428",
+    ink="#E8E9EC", ink_2="#B0B2B9", ink_3="#83868E",
+    rule="#34363C", rule_soft="#2A2C31", row_sel="#2A2C31",
+    ok="#4CC98A", warn="#E0A33F", bad="#FF6B6B",
+)
+
+
+def tokens_for(theme: Theme) -> Tokens:
+    return DARK if theme is Theme.DARK else LIGHT
+
+
+def _palette(t: Tokens, dark: bool) -> QPalette:
+    disabled = QColor(t.ink_3)
     p = QPalette()
-    p.setColor(QPalette.ColorRole.Window, window)
-    p.setColor(QPalette.ColorRole.WindowText, text)
-    p.setColor(QPalette.ColorRole.Base, base)
-    p.setColor(QPalette.ColorRole.AlternateBase, QColor(38, 40, 44))
-    p.setColor(QPalette.ColorRole.ToolTipBase, QColor(60, 62, 66))
-    p.setColor(QPalette.ColorRole.ToolTipText, text)
+    p.setColor(QPalette.ColorRole.Window, QColor(t.surface))
+    p.setColor(QPalette.ColorRole.WindowText, QColor(t.ink))
+    p.setColor(QPalette.ColorRole.Base, QColor(t.paper))
+    p.setColor(QPalette.ColorRole.AlternateBase, QColor(t.surface))
+    p.setColor(QPalette.ColorRole.ToolTipBase, QColor(t.chrome))
+    p.setColor(QPalette.ColorRole.ToolTipText, QColor(t.chrome_fg))
     p.setColor(QPalette.ColorRole.PlaceholderText, disabled)
-    p.setColor(QPalette.ColorRole.Text, text)
-    p.setColor(QPalette.ColorRole.Button, window)
-    p.setColor(QPalette.ColorRole.ButtonText, text)
-    p.setColor(QPalette.ColorRole.BrightText, QColor(255, 90, 90))
-    p.setColor(QPalette.ColorRole.Link, accent)
-    p.setColor(QPalette.ColorRole.Highlight, accent)
-    p.setColor(QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))
-    for role in (
-        QPalette.ColorRole.WindowText,
-        QPalette.ColorRole.Text,
-        QPalette.ColorRole.ButtonText,
-    ):
+    p.setColor(QPalette.ColorRole.Text, QColor(t.ink))
+    p.setColor(QPalette.ColorRole.Button, QColor(t.paper))
+    p.setColor(QPalette.ColorRole.ButtonText, QColor(t.ink))
+    p.setColor(QPalette.ColorRole.BrightText, QColor(t.bad))
+    p.setColor(QPalette.ColorRole.Link, QColor(t.brand))
+    p.setColor(QPalette.ColorRole.LinkVisited, QColor(t.brand_deep))
+    p.setColor(QPalette.ColorRole.Highlight, QColor(t.brand))
+    p.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF" if not dark else t.chrome))
+    p.setColor(QPalette.ColorRole.Mid, QColor(t.ink_3))
+    p.setColor(QPalette.ColorRole.Dark, QColor(t.rule))
+    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text,
+                 QPalette.ColorRole.ButtonText, QPalette.ColorRole.Link):
         p.setColor(QPalette.ColorGroup.Disabled, role, disabled)
     return p
 
 
+def stylesheet(t: Tokens, base_pt: float = 9.0) -> str:
+    """The Sample B chrome: ink identity band, blue only on what acts.
+
+    ``base_pt`` is the application font size. Secondary labels are derived from
+    it rather than fixed in pixels, so the window still reads correctly when
+    Windows is set to a larger font or a scaled display.
+
+    Qt's stylesheet subset has no ``text-transform`` and no ``letter-spacing``,
+    so hierarchy here is size, weight and colour only.
+    """
+    small = round(max(base_pt - 1.0, base_pt * 0.85), 1)
+    return f"""
+/* ---------- identity band ---------- */
+#brandHeader {{ background: {t.chrome}; }}
+#brandHeader QLabel {{ color: {t.chrome_fg}; }}
+#brandTitle {{ font-weight: 600; }}
+QLabel#brandProject {{ color: {t.chrome_dim}; font-size: {small}pt; }}
+
+/* ---------- menu bar ---------- */
+QMenuBar {{ background: {t.paper}; border-bottom: 1px solid {t.rule}; padding: 2px 4px; }}
+QMenuBar::item {{ padding: 6px 11px; border-radius: 4px; color: {t.ink_2}; }}
+QMenuBar::item:selected {{ background: {t.brand_tint}; color: {t.brand_deep}; }}
+QMenuBar::item:pressed {{ background: {t.brand}; color: #FFFFFF; }}
+QMenu {{ background: {t.paper}; border: 1px solid {t.rule}; padding: 4px; }}
+QMenu::item {{ padding: 6px 24px 6px 22px; border-radius: 4px; }}
+QMenu::item:selected {{ background: {t.brand_tint}; color: {t.brand_deep}; }}
+QMenu::item:disabled {{ color: {t.ink_3}; }}
+QMenu::separator {{ height: 1px; background: {t.rule_soft}; margin: 4px 8px; }}
+
+/* ---------- category strip ---------- */
+#categoryBar {{ background: {t.paper}; border-bottom: 1px solid {t.rule}; }}
+#categoryBar QTabBar::tab {{
+    background: transparent; border: none; border-bottom: 3px solid transparent;
+    padding: 9px 16px; margin: 0; color: {t.ink_2};
+}}
+#categoryBar QTabBar::tab:hover {{ color: {t.brand_deep}; }}
+#categoryBar QTabBar::tab:selected {{
+    border-bottom-color: {t.brand}; color: {t.brand}; font-weight: 600;
+}}
+
+/* ---------- tool bars ---------- */
+QToolBar {{ background: {t.paper}; border-bottom: 1px solid {t.rule}; spacing: 3px; padding: 5px 10px; }}
+QToolBar::separator {{ width: 1px; background: {t.rule}; margin: 4px 7px; }}
+QToolButton {{ border: 1px solid transparent; border-radius: 5px; padding: 5px 7px; color: {t.ink_2}; }}
+QToolButton:hover {{ background: {t.brand_tint}; color: {t.brand_deep}; }}
+QToolButton:pressed, QToolButton:checked {{ background: {t.brand}; color: #FFFFFF; }}
+QToolButton:disabled {{ color: {t.ink_3}; }}
+
+/* ---------- docks ---------- */
+QDockWidget {{ titlebar-close-icon: none; titlebar-normal-icon: none; }}
+QDockWidget::title {{
+    background: {t.surface}; border-bottom: 1px solid {t.rule};
+    padding: 7px 10px; font-size: {small}pt; font-weight: 600; color: {t.ink_2};
+}}
+QDockWidget > QWidget {{ background: {t.paper}; }}
+
+/* ---------- accordion tool groups ---------- */
+QPushButton#toolGroup {{
+    background: {t.surface}; border: none; border-bottom: 1px solid {t.rule};
+    border-left: 3px solid transparent; border-radius: 0;
+    padding: 9px 12px; text-align: left; font-weight: 600; color: {t.ink};
+}}
+QPushButton#toolGroup:hover {{ background: {t.brand_tint}; color: {t.brand_deep}; }}
+QPushButton#toolGroup:checked {{ border-left-color: {t.brand}; background: {t.surface}; }}
+#toolGroupBody {{ background: {t.paper}; }}
+#toolHint {{ color: {t.ink_2}; padding: 2px 0; }}
+#toolCaption {{ font-size: {small}pt; font-weight: 600; color: {t.ink_3}; padding-top: 4px; }}
+
+/* ---------- buttons ---------- */
+QPushButton {{
+    background: {t.paper}; border: 1px solid {t.rule}; border-radius: 5px;
+    padding: 6px 12px; color: {t.ink}; font-weight: 500;
+}}
+QPushButton:hover {{ background: {t.brand_tint}; border-color: {t.brand}; color: {t.brand_deep}; }}
+QPushButton:pressed {{ background: {t.brand}; border-color: {t.brand}; color: #FFFFFF; }}
+QPushButton:disabled {{ color: {t.ink_3}; border-color: {t.rule_soft}; background: {t.surface}; }}
+QPushButton[primary="true"] {{
+    background: {t.brand}; border: 1px solid {t.brand}; color: #FFFFFF; font-weight: 600;
+}}
+QPushButton[primary="true"]:hover {{ background: {t.brand_deep}; border-color: {t.brand_deep}; }}
+QPushButton[primary="true"]:disabled {{
+    background: {t.surface}; border-color: {t.rule_soft}; color: {t.ink_3};
+}}
+QPushButton:flat {{ border-color: transparent; background: transparent; }}
+
+/* A workflow step: an accordion header that happens to be a button. Its label
+   lives in a child QLabel, so the text colour is set on that, not on the button.
+   No min-height anywhere above: the panel sets its own, and a stylesheet
+   min-height would override it. */
+QPushButton[step="true"] {{
+    background: {t.surface}; border: 1px solid {t.rule};
+    border-left: 3px solid transparent; border-radius: 0;
+    padding: 0; text-align: left; font-weight: 600;
+}}
+QPushButton[step="true"]:hover {{ background: {t.brand_tint}; border-color: {t.brand}; }}
+QPushButton[step="true"]:checked {{
+    background: {t.brand_tint}; border-left-color: {t.brand};
+}}
+QPushButton[step="true"] QLabel {{ background: transparent; color: {t.ink}; }}
+QPushButton[step="true"]:checked QLabel {{ color: {t.brand_deep}; }}
+QPushButton[step="true"]:disabled QLabel {{ color: {t.ink_3}; }}
+
+/* ---------- fields ---------- */
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit, QTextEdit {{
+    background: {t.paper}; border: 1px solid {t.rule}; border-radius: 5px;
+    padding: 4px 8px; color: {t.ink}; selection-background-color: {t.brand};
+    selection-color: #FFFFFF;
+}}
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus,
+QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {t.brand}; }}
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{
+    background: {t.surface}; color: {t.ink_3};
+}}
+QComboBox::drop-down {{ border: none; width: 20px; }}
+QComboBox QAbstractItemView {{
+    background: {t.paper}; border: 1px solid {t.rule};
+    selection-background-color: {t.brand_tint}; selection-color: {t.brand_deep};
+}}
+
+QCheckBox, QRadioButton {{ spacing: 7px; color: {t.ink}; }}
+QCheckBox:disabled, QRadioButton:disabled {{ color: {t.ink_3}; }}
+QGroupBox {{
+    border: 1px solid {t.rule}; border-radius: 6px; margin-top: 10px; padding-top: 8px;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin; left: 10px; padding: 0 5px;
+    font-size: {small}pt; font-weight: 600; color: {t.ink_3};
+}}
+
+/* ---------- tables and trees ---------- */
+QTreeView, QTableView, QListView, QTableWidget, QTreeWidget, QListWidget {{
+    background: {t.paper}; border: none; alternate-background-color: {t.surface};
+    gridline-color: {t.rule_soft}; outline: none;
+}}
+QTreeView::item, QTableView::item, QListView::item {{ padding: 4px 3px; }}
+QTreeView::item:selected, QTableView::item:selected, QListView::item:selected {{
+    background: {t.row_sel}; color: {t.ink};
+}}
+QTreeView::item:hover, QTableView::item:hover, QListView::item:hover {{ background: {t.brand_tint}; }}
+QHeaderView::section {{
+    background: {t.surface}; border: none; border-bottom: 1px solid {t.rule};
+    border-right: 1px solid {t.rule_soft}; padding: 7px 6px;
+    font-size: {small}pt; font-weight: 600; color: {t.ink_3};
+}}
+
+/* ---------- tabs (non-category) ---------- */
+QTabWidget::pane {{ border: 1px solid {t.rule}; border-radius: 0; top: -1px; }}
+QTabBar::tab {{
+    background: {t.surface}; border: 1px solid {t.rule}; border-bottom: none;
+    padding: 6px 13px; margin-right: 2px; color: {t.ink_2};
+}}
+QTabBar::tab:selected {{ background: {t.paper}; color: {t.brand}; font-weight: 600; }}
+QTabBar::tab:hover {{ color: {t.brand_deep}; }}
+
+/* ---------- progress, scroll, splitters ---------- */
+QProgressBar {{
+    background: {t.rule}; border: none; border-radius: 3px; height: 6px;
+    text-align: center; color: {t.ink_2};
+}}
+QProgressBar::chunk {{ background: {t.brand}; border-radius: 3px; }}
+QScrollBar:vertical {{ background: transparent; width: 11px; margin: 0; }}
+QScrollBar:horizontal {{ background: transparent; height: 11px; margin: 0; }}
+QScrollBar::handle {{ background: {t.rule}; border-radius: 5px; min-height: 28px; min-width: 28px; }}
+QScrollBar::handle:hover {{ background: {t.ink_3}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QSplitter::handle {{ background: {t.rule}; }}
+QSplitter::handle:horizontal {{ width: 1px; }}
+QSplitter::handle:vertical {{ height: 1px; }}
+
+/* ---------- status bar ---------- */
+QStatusBar {{ background: {t.surface}; border-top: 1px solid {t.rule}; color: {t.ink_2}; }}
+QStatusBar::item {{ border: none; }}
+QStatusBar QLabel {{ padding: 0 7px; }}
+#statusReady {{ color: {t.ok}; font-weight: 600; }}
+#statusPending {{ color: {t.ink_3}; }}
+#statusActive {{ color: {t.brand}; font-weight: 600; }}
+
+QToolTip {{
+    background: {t.chrome}; color: {t.chrome_fg};
+    border: 1px solid {t.chrome}; padding: 5px 8px;
+}}
+"""
+
+
 def apply_theme(app: QApplication, theme: Theme) -> None:
+    t = tokens_for(theme)
     app.setStyle("Fusion")
-    palette = _dark_palette() if theme is Theme.DARK else app.style().standardPalette()
-    app.setPalette(palette)
-    app.setStyleSheet(_COMMON_QSS)
+    app.setPalette(_palette(t, theme is Theme.DARK))
+    base = app.font().pointSizeF()
+    app.setStyleSheet(stylesheet(t, base if base > 0 else 9.0))

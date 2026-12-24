@@ -1,0 +1,105 @@
+"""The WaweDock identity layer: palette, stylesheet and drawn icons.
+
+Several bugs in this layer fail silently rather than crashing, so they are
+pinned here: a stylesheet property Qt does not support is simply ignored, and an
+icon whose path data is wrong still produces a valid, empty QIcon.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import fields
+
+import pytest
+
+from mds.core.paths import assets_dir
+from mds.gui.main_window import MainWindow
+from mds.gui.icons import line_icon, names
+from mds.gui.theme import BRAND, DARK, INK, LIGHT, Theme, stylesheet, tokens_for
+
+# Qt Style Sheets implement a subset of CSS. Anything here is accepted by the
+# parser and then ignored, so it must never reach the stylesheet.
+UNSUPPORTED = ("text-transform", "letter-spacing", "box-shadow", "backdrop-filter",
+               "transition", "transform", "flex", "grid-template", "gap:")
+
+
+@pytest.fixture
+def window(qapp, settings):
+    w = MainWindow(settings, use_viewer=False)   # headless tests skip the WebEngine viewer
+    yield w
+    w.close()
+
+
+def test_the_palette_is_taken_from_the_logo():
+    svg = (assets_dir() / "wavedock.svg").read_text(encoding="utf-8")
+    assert BRAND.upper() in svg.upper(), "the brand blue must be the logo's blue"
+    assert BRAND == "#064DFF" and INK == "#171717"
+    assert LIGHT.brand == BRAND and LIGHT.ink == INK
+
+
+def test_both_themes_define_every_colour():
+    for tokens in (LIGHT, DARK):
+        for field in fields(tokens):
+            value = getattr(tokens, field.name)
+            assert re.fullmatch(r"#[0-9A-Fa-f]{6}", value), f"{field.name} = {value!r}"
+
+
+@pytest.mark.parametrize("theme", list(Theme))
+def test_the_stylesheet_uses_no_property_qt_ignores(theme):
+    css = stylesheet(tokens_for(theme))
+    found = [prop for prop in UNSUPPORTED if prop in css]
+    assert not found, f"Qt ignores these, so they do nothing: {found}"
+
+
+@pytest.mark.parametrize("theme", list(Theme))
+def test_the_stylesheet_is_fully_substituted(theme):
+    css = stylesheet(tokens_for(theme))
+    assert "{t." not in css and "{small}" not in css
+    # Every colour in the sheet should come from the tokens, never be inlined.
+    allowed = {getattr(tokens_for(theme), f.name).lower() for f in fields(LIGHT)}
+    allowed |= {"#ffffff"}
+    used = {m.lower() for m in re.findall(r"#[0-9A-Fa-f]{6}", css)}
+    assert used <= allowed, f"colours not in the palette: {sorted(used - allowed)}"
+
+
+def test_secondary_text_scales_with_the_application_font():
+    small_at_9 = re.findall(r"font-size: ([\d.]+)pt", stylesheet(LIGHT, 9.0))
+    small_at_14 = re.findall(r"font-size: ([\d.]+)pt", stylesheet(LIGHT, 14.0))
+    assert small_at_9 and len(small_at_9) == len(small_at_14)
+    assert all(float(b) > float(a) for a, b in zip(small_at_9, small_at_14))
+
+
+def test_every_icon_draws_something(qapp):
+    for name in names():
+        image = line_icon(name, "#4A4C52", 16).pixmap(16, 16).toImage()
+        painted = sum(image.pixelColor(x, y).alpha() > 0
+                      for x in range(image.width()) for y in range(image.height()))
+        assert painted >= 8, f"{name} drew only {painted} pixels"
+
+
+def test_an_unknown_icon_is_reported_rather_than_drawn_blank(qapp):
+    with pytest.raises(KeyError):
+        line_icon("no-such-icon", "#000000")
+
+
+def test_every_action_that_claims_an_icon_has_one(window):
+    from mds.gui.main_window import ACTION_ICONS
+    for key, icon_name in ACTION_ICONS.items():
+        assert icon_name in names(), f"{key} wants a missing icon: {icon_name}"
+        assert not window.actions_[key].icon().isNull(), key
+
+
+def test_switching_theme_redraws_the_icons(window):
+    before = window.actions_["docking.run"].icon().pixmap(16, 16).toImage()
+    window.set_theme(Theme.DARK)
+    after = window.actions_["docking.run"].icon().pixmap(16, 16).toImage()
+    assert before != after, "icons must follow the theme's ink colour"
+    window.set_theme(Theme.LIGHT)
+
+
+def test_the_identity_band_shows_the_open_project(window, tmp_path):
+    from mds.project import Project
+    assert window.brand_header.project.text() == "No project"
+    project = Project.create(tmp_path / "brandproj")
+    window.controller.set_project(project)
+    assert window.brand_header.project.text() == project.name

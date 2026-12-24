@@ -1,0 +1,173 @@
+"""Shell widgets that carry the WaweDock identity.
+
+The window is laid out the way a modelling suite is: an identity band, a menu
+bar, a strip of task categories, a toolbar, then the working area.  Selecting a
+category swaps which tool groups the left dock offers, so the dock always shows
+the work for the stage the user is in rather than every panel at once.
+
+Colour is applied in :mod:`mds.gui.theme`; nothing here hard-codes a value apart
+from the logo mark, which is the logo.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
+                               QTabBar, QVBoxLayout, QWidget)
+
+from mds.core.paths import assets_dir
+
+#: Task categories, in the order a docking study is actually carried out.
+CATEGORIES = (
+    ("Structure", "Load a protein, inspect it, and clean it up."),
+    ("Ligands", "Bring in ligands, draw them, and prepare them for docking."),
+    ("Docking", "Set the binding site, choose search settings, and run docking."),
+    ("Interactions", "Review poses and the contacts they make with the receptor."),
+    ("Pharmacophores", "Build and apply pharmacophore features."),
+    ("Analysis", "Compare runs, score distributions and descriptors."),
+)
+
+
+def logo_pixmap(size: int = 20) -> QPixmap:
+    """The binding-pocket mark, rendered white-on-transparent for the ink band."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    svg = assets_dir() / "wavedock.svg"
+    if svg.is_file():
+        renderer = QSvgRenderer(str(svg))
+        if renderer.isValid():
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            renderer.render(painter)
+            painter.end()
+    return pixmap
+
+
+class BrandHeader(QFrame):
+    """The ink band at the top of the window: mark, app name, current project."""
+
+    def __init__(self, app_name: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("brandHeader")
+        self.setFixedHeight(38)
+        self.mark = QLabel()
+        self.mark.setPixmap(logo_pixmap(20))
+        self.mark.setFixedSize(QSize(20, 20))
+        self.title = QLabel(app_name)
+        self.title.setObjectName("brandTitle")
+        self.project = QLabel()
+        self.project.setObjectName("brandProject")
+        self.project.setTextFormat(Qt.TextFormat.PlainText)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 0, 14, 0)
+        row.setSpacing(10)
+        row.addWidget(self.mark)
+        row.addWidget(self.title)
+        row.addWidget(self.project)
+        row.addStretch(1)
+
+    def set_project(self, name: str) -> None:
+        self.project.setText(name or "No project")
+
+
+class CategoryBar(QFrame):
+    """The strip of task categories under the menu bar."""
+
+    category_changed = Signal(int)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("categoryBar")
+        self.tabs = QTabBar()
+        self.tabs.setExpanding(False)
+        self.tabs.setDocumentMode(True)
+        self.tabs.setDrawBase(False)
+        self.tabs.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        for title, description in CATEGORIES:
+            index = self.tabs.addTab(title)
+            self.tabs.setTabToolTip(index, description)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(6, 0, 6, 0)
+        row.setSpacing(0)
+        row.addWidget(self.tabs)
+        row.addStretch(1)
+        self.tabs.currentChanged.connect(self.category_changed)
+
+    def current(self) -> int:
+        return self.tabs.currentIndex()
+
+    def select(self, index: int) -> None:
+        if 0 <= index < self.tabs.count():
+            self.tabs.setCurrentIndex(index)
+
+
+class ToolGroup(QWidget):
+    """One collapsible group in the tool dock: a header button over a body."""
+
+    toggled_open = Signal(bool)
+
+    def __init__(self, title: str, body: QWidget, *, open_: bool = False,
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._title = title
+        self.header = QPushButton(title)
+        self.header.setObjectName("toolGroup")
+        self.header.setCheckable(True)
+        self.header.setFlat(True)
+        self.header.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.header.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.body = body
+        self.body.setObjectName("toolGroupBody")
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.header)
+        column.addWidget(self.body)
+        self.header.toggled.connect(self._apply)
+        self.header.setChecked(open_)
+        self._apply(open_)
+
+    def _apply(self, open_: bool) -> None:
+        self.body.setVisible(open_)
+        # The caret reads as a state, so it has to agree with the body.
+        self.header.setText(("\u25be  " if open_ else "\u25b8  ") + self._title)
+        self.toggled_open.emit(open_)
+
+    def title_text(self) -> str:
+        return self._title
+
+    def set_open(self, open_: bool) -> None:
+        self.header.setChecked(open_)
+
+    def is_open(self) -> bool:
+        return self.header.isChecked()
+
+
+class ToolDock(QScrollArea):
+    """A scrolling column of :class:`ToolGroup` widgets for one category."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._host = QWidget()
+        self._host.setObjectName("toolGroupBody")
+        self._column = QVBoxLayout(self._host)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(0)
+        self._column.addStretch(1)
+        self.setWidget(self._host)
+        self.groups: list[ToolGroup] = []
+
+    def add_group(self, group: ToolGroup) -> ToolGroup:
+        self._column.insertWidget(self._column.count() - 1, group)
+        self.groups.append(group)
+        return group
+
+    def open_only(self, title: str) -> None:
+        """Open the named group and close the others, so the dock stays short."""
+        for group in self.groups:
+            group.set_open(group.title_text() == title)
