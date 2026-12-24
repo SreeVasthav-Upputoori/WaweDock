@@ -38,6 +38,45 @@ def test_box_cache_reads_once_and_invalidates_after_file_rewrite(tmp_path,monkey
     assert len(reads)==3
 
 
+def test_box_cache_sees_a_rewrite_the_file_clock_cannot_tell_apart(tmp_path,monkeypatch):
+    """Two writes of the same length inside one tick leave an identical stat.
+
+    The file clock is far coarser than a write, so this is not a contrived
+    case: preparing a receptor and then dragging the box can land both writes
+    in the same tick. Serving the first file's coordinates for the second one
+    would validate the box against a structure that is no longer there.
+    """
+    import os
+    path=tmp_path/'protein.pdbqt'
+    def write(x):
+        path.write_text(f'ATOM      1  CA  ALA A   1    {x:8.3f}{0:8.3f}{0:8.3f}\n')
+    parses=[]
+    original=boxlib.receptor_atom_coords
+    monkeypatch.setattr(boxlib,'receptor_atom_coords',
+                        lambda p: (parses.append(p),original(p))[1])
+
+    # Pin the timestamp to the tick the reads fall in. That is what a coarse
+    # file clock produces for a file written just before it is read, and it is
+    # the one case where the stat cannot tell a rewrite apart. Pinning it keeps
+    # the test off the machine's timing, which is what made the older one flaky.
+    stamp=time.time_ns()+50_000_000
+    write(0)
+    os.utime(path,ns=(stamp,stamp))
+    cache=boxlib.BoxGeometryCache()
+    assert cache.file_coords(path)[0,0]==0
+    size=path.stat().st_size
+
+    write(25)
+    os.utime(path,ns=(stamp,stamp))
+    assert path.stat().st_size==size and path.stat().st_mtime_ns==stamp, \
+        "the two writes must be indistinguishable by stat for this to mean anything"
+    assert cache.file_coords(path)[0,0]==25, "the cache served the file that was replaced"
+    assert len(parses)==2
+    # Reading it again, unchanged, still costs no further parse.
+    assert cache.file_coords(path)[0,0]==25
+    assert len(parses)==2
+
+
 def test_cached_extent_tracks_coordinate_mutation_and_is_bounded(monkeypatch):
     cache=boxlib.BoxGeometryCache(max_extents=2)
     original=boxlib.ligand_extent

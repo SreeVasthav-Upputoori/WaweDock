@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -169,6 +171,11 @@ def ligand_extent(coords: np.ndarray) -> float:
     return float(np.sqrt(maximum))
 
 
+def _digest(path: Path) -> bytes:
+    """A hash of the file's bytes, to tell two same-sized writes apart."""
+    return hashlib.blake2b(path.read_bytes(), digest_size=16).digest()
+
+
 class BoxGeometryCache:
     """Bounded immutable geometry snapshots; changed files/coordinates invalidate hits."""
     def __init__(self, max_entries: int = 8, max_extents: int = 256):
@@ -194,15 +201,30 @@ class BoxGeometryCache:
         path=Path(path).resolve()
         stat=path.stat()
         key=(str(path),ligand,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns)
-        if key in self.files:
-            self.files.move_to_end(key)
-            return self.files[key]
+        entry=self.files.get(key)
+        if entry is not None:
+            coords,digest=entry
+            # A file written again within the file clock's tick keeps the size
+            # and timestamp it had, so the stat alone cannot say whether this
+            # snapshot is still the file's contents. Where it cannot, the bytes
+            # decide: that is a read but not a parse, so dragging a slider over
+            # a freshly written receptor still costs one parse.
+            if digest is None or digest==_digest(path):
+                self.files.move_to_end(key)
+                return coords
+            del self.files[key]
+        read_at=time.time_ns()
         coords=heavy_atom_coords(path) if ligand else receptor_atom_coords(path)
         coords.setflags(write=False)
+        # Ambiguous only while the file is as new as the read that took this
+        # snapshot; a file already older than the read cannot change again
+        # without changing its timestamp.
+        digest=_digest(path) if stat.st_mtime_ns>=read_at else None
         # Keep only the current snapshot of each path/type.
         for old in list(self.files):
             if old[:2]==key[:2]: del self.files[old]
-        return self._remember(self.files,key,coords,self.max_entries)
+        self._remember(self.files,key,(coords,digest),self.max_entries)
+        return coords
 
     def extent(self,coords:np.ndarray) -> float:
         coords=np.ascontiguousarray(coords,dtype=float)
