@@ -27,6 +27,10 @@ class ProjectExplorer(QWidget):
     remove_requested = Signal(str)
     reference_requested = Signal(str)   # use this ligand as the pose-review reference
     objects_changed = Signal()                   # object was added or removed
+    copy_requested = Signal(str)                 # object name, as a structure
+    copy_smiles_requested = Signal(str)          # object name, as a SMILES string
+    paste_requested = Signal()
+    drag_requested = Signal(str)                 # object name; the window builds the payload
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -43,7 +47,7 @@ class ProjectExplorer(QWidget):
         self._updating = False
         self.model.itemChanged.connect(self._item_changed)
 
-        self.view = QTreeView()
+        self.view = _ObjectTree(self)
         self.view.setModel(self.model)
         self.view.setHeaderHidden(True)
         self.view.expandAll()
@@ -122,6 +126,24 @@ class ProjectExplorer(QWidget):
             item.setCheckState(Qt.CheckState.Checked if visible else Qt.CheckState.Unchecked)
             self._updating = False
 
+    def selected_object(self) -> str:
+        """The object name the user has selected, or "" on a folder or nothing."""
+        index = self.view.currentIndex()
+        if not index.isValid():
+            return ""
+        return self.model.itemFromIndex(index).data(ObjectRole) or ""
+
+    def select_object(self, obj: str) -> None:
+        """Make ``obj`` the current item, so the Edit menu acts on it."""
+        item = self.find(obj)
+        if item is not None:
+            self.view.setCurrentIndex(item.index())
+
+    def properties_of(self, obj: str) -> dict:
+        """The property dictionary shown for ``obj``, or an empty one."""
+        item = self.find(obj)
+        return dict(item.data(PropertiesRole) or {}) if item is not None else {}
+
     def object_names(self, category: str) -> list[str]:
         cat = self._categories[category]
         return [cat.child(r).data(ObjectRole) for r in range(cat.rowCount())]
@@ -166,8 +188,37 @@ class ProjectExplorer(QWidget):
                 action.setToolTip("Keep this ligand visible while browsing docking poses. "
                                   "Its coordinates are not changed.")
             menu.addSeparator()
+            menu.addAction("Copy", lambda: self.copy_requested.emit(obj))
+            if (item.data(KindRole) or "") == "ligand":
+                menu.addAction("Copy as SMILES", lambda: self.copy_smiles_requested.emit(obj))
+            menu.addAction("Paste", self.paste_requested.emit)
+            menu.addSeparator()
             menu.addAction("Remove from workspace", lambda: self.remove_requested.emit(obj))
+            menu.addSeparator()
+        else:
+            menu.addAction("Paste", self.paste_requested.emit)
             menu.addSeparator()
         menu.addAction("Expand All", self.view.expandAll)
         menu.addAction("Collapse All", self.view.collapseAll)
         return menu
+
+
+class _ObjectTree(QTreeView):
+    """The tree, with dragging that hands the object to the window to package.
+
+    Only the window knows what an object is made of, so the view asks for the
+    payload rather than building one: a drag between windows then carries the
+    same data a copy does.
+    """
+
+    def __init__(self, panel: "ProjectExplorer") -> None:
+        super().__init__(panel)
+        self._panel = panel
+        self.setDragEnabled(True)
+        self.setDragDropMode(QTreeView.DragDropMode.DragOnly)
+
+    def startDrag(self, actions) -> None:   # noqa: N802 - Qt's name
+        index = self.currentIndex()
+        obj = self.model().itemFromIndex(index).data(ObjectRole) if index.isValid() else None
+        if obj:
+            self._panel.drag_requested.emit(obj)

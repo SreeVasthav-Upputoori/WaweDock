@@ -17,12 +17,14 @@ from __future__ import annotations
 import logging
 import math
 import platform
+import re
+import tempfile
 from pathlib import Path
 
 from PySide6 import __version__ as pyside_version
 from PySide6.QtCore import QSettings, QSize, QStandardPaths, QTimer, Qt, QUrl, qVersion
-from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QDragEnterEvent, QDropEvent,
-                           QIcon, QKeySequence, QPixmap)
+from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QDrag, QDragEnterEvent,
+                           QDropEvent, QIcon, QKeySequence, QPixmap)
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QInputDialog, QLabel,
                                QMainWindow, QMenu, QMessageBox, QTableWidget,
                                QTableWidgetItem, QToolBar, QVBoxLayout, QDialog, QWidget)
@@ -32,6 +34,7 @@ from mds.chem.workflow import LigandOutcome
 from mds.core.paths import assets_dir
 from mds.core.startup import default_log_dir
 from mds.gui.actions import ActionRegistry
+from mds.gui import clipboard
 from mds.gui.brand import BrandHeader, CategoryBar
 from mds.gui.icons import line_icon
 from mds.gui.controller import Controller
@@ -71,6 +74,23 @@ SCIENTIFIC_NOTICE = (
 )
 
 
+
+def _named_molblock(mol, name: str) -> str:
+    """``mol`` as an SDF record titled ``name``.
+
+    The title line is how the ligand reader names what it reads, so without it
+    a ligand pasted into another window arrives as "pasted_1" instead of under
+    the name it was copied from.
+    """
+    from rdkit import Chem
+    titled = Chem.Mol(mol)
+    titled.SetProp("_Name", name)
+    return Chem.MolToMolBlock(titled)
+
+def _safe_stem(name: str) -> str:
+    """A file name Windows accepts, from an object name the user chose."""
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._-")
+    return stem or "pasted"
 
 #: Toolbar icon edge, in points. Every icon is drawn at this size exactly.
 TOOLBAR_ICON = 20
@@ -347,6 +367,12 @@ class MainWindow(QMainWindow):
               tip="Open the imported structure for contextual selection and editing.")
         a["edit.undo"].setEnabled(False)
         a["edit.redo"].setEnabled(False)
+        a.add("edit.copy", "&Copy Object", slot=self._copy_object, shortcut=sk.Copy,
+              tip="Copy the selected object as a structure, for another window or another program")
+        a.add("edit.copy_smiles", "Copy as SM&ILES", slot=self._copy_smiles,
+              tip="Copy the selected ligand or pose as a SMILES string")
+        a.add("edit.paste", "&Paste Structure", slot=self._paste, shortcut=sk.Paste,
+              tip="Paste a structure, a ligand or a SMILES string from the clipboard")
         a.add("edit.select_around", "Show Residues Around Ligand…", slot=self._select_around)
         a.add("edit.clear_selection", "Clear Residue Display", slot=self._clear_around)
         # View
@@ -424,7 +450,9 @@ class MainWindow(QMainWindow):
             file_menu.addAction(a[key])
         file_menu.addSeparator()
         file_menu.addAction(a["file.exit"])
-        menu("&Edit", ["edit.undo", "edit.redo", "edit.delete", "edit.show_structure", None,
+        menu("&Edit", ["edit.undo", "edit.redo", None,
+                       "edit.copy", "edit.copy_smiles", "edit.paste", None,
+                       "edit.delete", "edit.show_structure", None,
                        "edit.select_around", "edit.clear_selection"])
         m = mb.addMenu("&View")
         theme_menu = m.addMenu("&Theme")
@@ -567,6 +595,10 @@ class MainWindow(QMainWindow):
         self.health_panel.comparison_requested.connect(self._repair_comparison)
         self.dock_health.visibilityChanged.connect(self._health_visibility)
         ex.item_selected.connect(self._on_item_selected)
+        ex.copy_requested.connect(lambda name: self._copy_named(name, smiles=False))
+        ex.copy_smiles_requested.connect(lambda name: self._copy_named(name, smiles=True))
+        ex.paste_requested.connect(self._paste)
+        ex.drag_requested.connect(self._start_object_drag)
         ex.visibility_changed.connect(lambda n, v: self._viewer_call("set_visible", n, v))
         ex.representation_requested.connect(lambda n, r: self._viewer_call("set_representation", n, r))
         ex.color_requested.connect(lambda n, s: self._viewer_call("set_color_scheme", n, s))
@@ -1110,6 +1142,134 @@ class MainWindow(QMainWindow):
         self.docking_panel.apply_params(self.controller.params)
         self.status.showMessage(f"Opened {project.name}", 6000)
 
+    # ============================================================ clipboard
+    def _object_payload(self, name: str) -> tuple[str, str, str] | None:
+        """``(kind, format, text)`` for a workspace object, or None if it has none.
+
+        The viewer cannot hand its data back, so the text is rebuilt from the
+        state it was drawn from: the structure on disk for a protein, the
+        molecule for a ligand or a pose.
+        """
+        from rdkit import Chem
+        c = self.controller
+        kind = self.project_explorer.kind_of(name) or "protein"
+        entry = next((e for e in c.entries if e.name == name and e.mol is not None), None)
+        if entry is not None:
+            return "ligand", "sdf", _named_molblock(entry.mol, name)
+        pose = self._pose_molecule(name)
+        if pose is not None:
+            return "ligand", "sdf", _named_molblock(pose, name)
+        for path in (c.source_pdb, c.receptor.prepared_pdb if c.receptor else None):
+            if path is not None and name.split(" (")[0] == path.stem:
+                fmt = "cif" if path.suffix.lower() in (".cif", ".mmcif") else "pdb"
+                return kind, fmt, path.read_text(encoding="utf-8")
+        for het in c.hetero:
+            if getattr(het, "extracted_to", None) and name.startswith(het.resname):
+                return "ligand", "pdb", Path(het.extracted_to).read_text(encoding="utf-8")
+        return None
+
+    def _pose_molecule(self, name: str):
+        """The RDKit molecule behind a docked-pose object, or None."""
+        props = self.project_explorer.properties_of(name)
+        if props.get("Type") != "Docked pose":
+            return None
+        outcome = next((o for o in self.controller.outcomes if o.name == props.get("Ligand")), None)
+        rank = props.get("Pose")
+        if outcome is None or not isinstance(rank, int):
+            return None
+        index = next((i for i, p in enumerate(outcome.poses) if p.rank == rank), None)
+        return outcome.mols[index] if index is not None and index < len(outcome.mols) else None
+
+    def _mime_for(self, name: str):
+        """Clipboard or drag data for ``name``, or None with a message to the user."""
+        try:
+            found = self._object_payload(name)
+        except OSError as exc:
+            self.controller.error.emit("Cannot copy", f"{name} could not be read: {exc}")
+            return None
+        if found is None:
+            self.status.showMessage(f"{name} has no structure to copy", 5000)
+            return None
+        kind, fmt, text = found
+        props = self.project_explorer.properties_of(name)
+        return clipboard.payload(kind, name, fmt, text, props)
+
+    def _copy_named(self, name: str, *, smiles: bool) -> None:
+        """Copy the object the context menu was opened on, whatever is selected."""
+        self.project_explorer.select_object(name)
+        self._copy_smiles() if smiles else self._copy_object()
+
+    def _copy_object(self) -> None:
+        name = self.project_explorer.selected_object()
+        if not name:
+            self.status.showMessage("Select an object in the Project Explorer to copy", 5000)
+            return
+        mime = self._mime_for(name)
+        if mime is not None:
+            QApplication.clipboard().setMimeData(mime)
+            self.status.showMessage(f"Copied {name}", 5000)
+
+    def _copy_smiles(self) -> None:
+        from rdkit import Chem
+        name = self.project_explorer.selected_object()
+        entry = next((e for e in self.controller.entries if e.name == name and e.mol is not None), None)
+        mol = entry.mol if entry is not None else self._pose_molecule(name)
+        if mol is None:
+            self.status.showMessage("Select a ligand or a docked pose to copy as SMILES", 5000)
+            return
+        QApplication.clipboard().setText(Chem.MolToSmiles(Chem.RemoveHs(mol)))
+        self.status.showMessage(f"Copied {name} as SMILES", 5000)
+
+    def _start_object_drag(self, name: str) -> None:
+        mime = self._mime_for(name)
+        if mime is None:
+            return
+        drag = QDrag(self.project_explorer.view)
+        drag.setMimeData(mime)
+        drag.exec(Qt.DropAction.CopyAction)
+
+    def _paste(self) -> None:
+        self._accept_mime(QApplication.clipboard().mimeData(), source="clipboard")
+
+    def _accept_mime(self, mime, *, source: str) -> bool:
+        """Take a structure from a paste or a drop. Returns whether anything arrived."""
+        obj = clipboard.read_payload(mime)
+        if obj is not None:
+            return self._accept_text(obj["data"], obj["format"], obj["name"])
+        if mime.hasUrls():
+            paths = [Path(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
+            if paths:
+                self.open_files(paths)
+                return True
+        if mime.hasText():
+            text = mime.text()
+            fmt = clipboard.sniff(text)
+            if fmt:
+                return self._accept_text(text, fmt, f"pasted_{len(self.controller.entries) + 1}")
+        self.status.showMessage(f"Nothing WaweDock can open was on the {source}", 6000)
+        return False
+
+    def _accept_text(self, text: str, fmt: str, name: str) -> bool:
+        """Route pasted text through the same readers the file paths use."""
+        if fmt == "smiles":
+            return bool(self.controller.add_smiles(text.strip(), name))
+        folder = self.controller.project.root / "originals" if self.controller.project else None
+        if folder is None:
+            folder = Path(tempfile.mkdtemp(prefix="wavedock-paste-"))
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{_safe_stem(name)}{clipboard.SUFFIX[fmt]}"
+        n = 1
+        while path.exists():
+            path = folder / f"{_safe_stem(name)}_{n}{clipboard.SUFFIX[fmt]}"
+            n += 1
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            self.controller.error.emit("Cannot paste", str(exc))
+            return False
+        self.open_files([path])
+        return True
+
     # ============================================================ windows
     def _new_window(self) -> MainWindow:
         """Open a second window: its own project, viewer, jobs and docks."""
@@ -1529,7 +1689,8 @@ class MainWindow(QMainWindow):
         return [p for p in paths if p.suffix.lower() in STRUCTURE_SUFFIXES | LIGAND_SUFFIXES]
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
-        event.acceptProposedAction() if self._paths(event) else event.ignore()
+        wanted = self._paths(event) or event.mimeData().hasFormat(clipboard.MIME)
+        event.acceptProposedAction() if wanted else event.ignore()
 
     def open_files(self, paths: list[Path]) -> None:
         """Open files from Explorer, command-line arguments, or drag and drop."""
@@ -1545,7 +1706,8 @@ class MainWindow(QMainWindow):
                 self.controller.error.emit("Cannot open file", f"Unsupported file type: {p.suffix}")
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
-        self.open_files(self._paths(event))
+        paths = self._paths(event)
+        self.open_files(paths) if paths else self._accept_mime(event.mimeData(), source="drop")
         event.acceptProposedAction()
 
     # ============================================================ close
