@@ -19,6 +19,8 @@ from enum import Enum
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
+from mds.gui.inputs import install_wheel_guard
+
 
 class Theme(str, Enum):
     LIGHT = "light"
@@ -341,5 +343,8 @@ def apply_theme(app: QApplication, theme: Theme) -> None:
     t = tokens_for(theme)
     app.setStyle("Fusion")
     app.setPalette(_palette(t, theme is Theme.DARK))
+    # The wheel must not edit a value the user is only scrolling past. This is
+    # application-wide and installed once, so it covers every panel.
+    install_wheel_guard(app)
     base = app.font().pointSizeF()
     app.setStyleSheet(stylesheet(t, base if base > 0 else 9.0))
