@@ -47,14 +47,14 @@ def test_both_themes_define_every_colour():
 
 
 @pytest.mark.parametrize("theme", list(Theme))
-def test_the_stylesheet_uses_no_property_qt_ignores(theme):
+def test_the_stylesheet_uses_no_property_qt_ignores(qapp, theme):
     css = stylesheet(tokens_for(theme))
     found = [prop for prop in UNSUPPORTED if prop in css]
     assert not found, f"Qt ignores these, so they do nothing: {found}"
 
 
 @pytest.mark.parametrize("theme", list(Theme))
-def test_the_stylesheet_is_fully_substituted(theme):
+def test_the_stylesheet_is_fully_substituted(qapp, theme):
     css = stylesheet(tokens_for(theme))
     assert "{t." not in css and "{small}" not in css
     # Every colour in the sheet should come from the tokens, never be inlined.
@@ -64,7 +64,7 @@ def test_the_stylesheet_is_fully_substituted(theme):
     assert used <= allowed, f"colours not in the palette: {sorted(used - allowed)}"
 
 
-def test_secondary_text_scales_with_the_application_font():
+def test_secondary_text_scales_with_the_application_font(qapp):
     small_at_9 = re.findall(r"font-size: ([\d.]+)pt", stylesheet(LIGHT, 9.0))
     small_at_14 = re.findall(r"font-size: ([\d.]+)pt", stylesheet(LIGHT, 14.0))
     assert small_at_9 and len(small_at_9) == len(small_at_14)

@@ -19,7 +19,7 @@ from enum import Enum
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
-from mds.gui.inputs import install_wheel_guard
+from mds.gui.inputs import ARROW, arrow_image, install_wheel_guard
 
 
 class Theme(str, Enum):
@@ -119,6 +119,9 @@ def stylesheet(t: Tokens, base_pt: float = 9.0) -> str:
     so hierarchy here is size, weight and colour only.
     """
     small = round(max(base_pt - 1.0, base_pt * 0.85), 1)
+    arrow = ARROW
+    up, down = arrow_image(True, t.ink_2), arrow_image(False, t.ink_2)
+    up_off, down_off = arrow_image(True, t.ink_3), arrow_image(False, t.ink_3)
     #: Step badge edge in px, even so the circle is symmetrical about its centre.
     badge = max(22, round(base_pt * 2.4 / 2) * 2)
     return f"""
@@ -267,7 +270,40 @@ QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {t.brand}; }}
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{
     background: {t.surface}; color: {t.ink_3};
 }}
-QComboBox::drop-down {{ border: none; width: 20px; }}
+/* Step arrows. Once a stylesheet touches a spin box Qt stops drawing the
+   platform's own arrows, and the sheet language cannot draw a triangle, so
+   these point at images drawn in mds.gui.inputs. */
+QSpinBox::up-button, QDoubleSpinBox::up-button {{
+    subcontrol-origin: border; subcontrol-position: top right;
+    width: 18px; border: none; border-top-right-radius: 5px;
+    background: transparent;
+}}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border; subcontrol-position: bottom right;
+    width: 18px; border: none; border-bottom-right-radius: 5px;
+    background: transparent;
+}}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
+    background: {t.brand_tint};
+}}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    image: url({up}); width: {arrow}px; height: {arrow}px;
+}}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    image: url({down}); width: {arrow}px; height: {arrow}px;
+}}
+QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off,
+QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off {{
+    image: url({up_off});
+}}
+QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off,
+QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off {{
+    image: url({down_off});
+}}
+QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox::down-arrow {{ image: url({down}); width: {arrow}px; height: {arrow}px; }}
+QComboBox::down-arrow:disabled {{ image: url({down_off}); }}
 QComboBox QAbstractItemView {{
     background: {t.paper}; border: 1px solid {t.rule};
     selection-background-color: {t.brand_tint}; selection-color: {t.brand_deep};
