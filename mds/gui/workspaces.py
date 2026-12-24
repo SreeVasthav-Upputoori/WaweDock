@@ -48,8 +48,13 @@ class WorkspaceHost(QWidget):
         self.stage_description.setObjectName("workspaceStageDescription")
         self.stage_description.setStyleSheet("color: palette(mid);")
         self.stage_description.setWordWrap(True)
-        intro = QVBoxLayout()
-        intro.setContentsMargins(10, 6, 10, 0)
+        # The stage text is a band of its own, not two labels floating on the
+        # viewer's background: without an edge of its own it reads as part of
+        # whichever panel happens to sit next to it.
+        self.stage_header = QWidget()
+        self.stage_header.setObjectName("workspaceStageHeader")
+        intro = QVBoxLayout(self.stage_header)
+        intro.setContentsMargins(12, 7, 12, 7)
         intro.setSpacing(1)
         intro.addWidget(self.stage_title)
         intro.addWidget(self.stage_description)
@@ -61,8 +66,8 @@ class WorkspaceHost(QWidget):
         self._focus = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
-        layout.addLayout(intro)
+        layout.setSpacing(0)
+        layout.addWidget(self.stage_header)
         layout.addWidget(self.splitter, 1)
         self.tabs.currentChanged.connect(self._changed)
         self._update_stage_text(0)
@@ -93,8 +98,7 @@ class WorkspaceHost(QWidget):
     def _update_visibility(self):
         if self.nav is not None:
             self.nav.setVisible(not self._focus)
-        self.stage_title.setVisible(not self._focus)
-        self.stage_description.setVisible(not self._focus)
+        self.stage_header.setVisible(not self._focus)
         if self._results is not None:
             self._results.setVisible(self.tabs.currentIndex() == 2 and not self._focus)
 

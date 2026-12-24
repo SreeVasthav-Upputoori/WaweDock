@@ -172,12 +172,28 @@ QToolButton:pressed, QToolButton:checked {{ background: {t.brand}; color: #FFFFF
 QToolButton:disabled {{ color: {t.ink_3}; }}
 
 /* ---------- docks ---------- */
+/* Every panel is bounded. The gutter a dock is dragged by carries a hairline
+   on each side rather than fading into its neighbours, so the window reads as
+   panels laid side by side instead of one sheet with text on it. */
+QMainWindow::separator {{ background: {t.surface}; }}
+QMainWindow::separator:vertical {{
+    width: 5px; border-left: 1px solid {t.rule}; border-right: 1px solid {t.rule};
+}}
+QMainWindow::separator:horizontal {{
+    height: 5px; border-top: 1px solid {t.rule}; border-bottom: 1px solid {t.rule};
+}}
+QMainWindow::separator:hover {{ background: {t.brand_tint}; }}
 QDockWidget {{ titlebar-close-icon: none; titlebar-normal-icon: none; }}
 QDockWidget::title {{
-    background: {t.surface}; border-bottom: 1px solid {t.rule};
+    background: {t.surface};
+    border-top: 1px solid {t.rule}; border-bottom: 1px solid {t.rule};
     padding: 7px 10px; font-size: {small}pt; font-weight: 600; color: {t.ink_2};
 }}
 QDockWidget > QWidget {{ background: {t.paper}; }}
+
+/* ---------- the stage band over the viewer ---------- */
+#workspaceStageHeader {{ background: {t.surface}; border-bottom: 1px solid {t.rule}; }}
+#workspaceStageHeader QLabel {{ background: transparent; }}
 
 /* ---------- accordion tool groups ---------- */
 QPushButton#toolGroup {{
@@ -213,7 +229,7 @@ QPushButton:flat {{ border-color: transparent; background: transparent; }}
    No min-height anywhere above: the panel sets its own, and a stylesheet
    min-height would override it. */
 QPushButton[step="true"] {{
-    background: {t.paper}; border: none; border-bottom: 1px solid {t.rule_soft};
+    background: {t.paper}; border: none; border-bottom: 1px solid {t.rule};
     border-left: 3px solid transparent; border-radius: 0;
     padding: 0; text-align: left;
 }}
