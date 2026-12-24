@@ -117,6 +117,8 @@ def stylesheet(t: Tokens, base_pt: float = 9.0) -> str:
     so hierarchy here is size, weight and colour only.
     """
     small = round(max(base_pt - 1.0, base_pt * 0.85), 1)
+    #: Step badge edge in px, even so the circle is symmetrical about its centre.
+    badge = max(22, round(base_pt * 2.4 / 2) * 2)
     return f"""
 /* ---------- identity band ---------- */
 #brandHeader {{ background: {t.chrome}; }}
@@ -220,13 +222,19 @@ QPushButton[step="true"]:checked {{
 QPushButton[step="true"] QLabel {{ background: transparent; color: {t.ink_2}; }}
 
 /* A step's state badge: the number while it waits, a tick once it is done,
-   and the colour that says which of those it is. */
+   and the colour that says which of those it is. The size is in px, worked
+   out from the user's font, because a border-radius given in em does not
+   round the corner reliably and the badge then reads as a grey box. */
 QPushButton[step="true"] QLabel[stepBadge="true"] {{
-    min-width: 1.7em; max-width: 1.7em; min-height: 1.7em; max-height: 1.7em;
-    border-radius: 0.85em; font-weight: 700; color: #FFFFFF; background: {t.ink_3};
+    min-width: {badge}px; max-width: {badge}px;
+    min-height: {badge}px; max-height: {badge}px;
+    border: 2px solid transparent; border-radius: {badge // 2}px;
+    font-weight: 700; color: #FFFFFF; background: {t.ink_3};
 }}
+/* A step still to do is an outline, not a filled chip: the filled badges then
+   read as progress rather than as five identical grey squares. */
 QPushButton[step="true"] QLabel[stepBadge="true"][state="todo"] {{
-    background: {t.rule}; color: {t.ink_3};
+    background: {t.paper}; border-color: {t.rule}; color: {t.ink_2};
 }}
 QPushButton[step="true"] QLabel[stepBadge="true"][state="done"] {{ background: {t.ok}; }}
 QPushButton[step="true"] QLabel[stepBadge="true"][state="running"] {{ background: {t.brand}; }}

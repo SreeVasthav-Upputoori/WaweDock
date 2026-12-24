@@ -117,3 +117,14 @@ def test_the_menus_live_in_the_identity_band(window):
     band = window.brand_header
     assert band.row.indexOf(window.menu_bar) < band.row.indexOf(band.project), \
         "the project name belongs at the far end of the band, after the menus"
+
+
+def test_the_step_badge_is_round_and_sized_in_pixels(qapp):
+    # An em border-radius leaves the badge a grey box, which is what made the
+    # step list read as dull. Pin the px sizing that actually rounds it.
+    css = stylesheet(tokens_for(Theme.LIGHT), 9.0)
+    rule = css.split('QLabel[stepBadge="true"] {')[1].split("}")[0]
+    side = int(re.search(r"min-width: (\d+)px", rule).group(1))
+    radius = int(re.search(r"border-radius: (\d+)px", rule).group(1))
+    assert side % 2 == 0 and radius * 2 == side, rule
+    assert side >= 22, "a smaller badge clips its own glyph at the default font"
