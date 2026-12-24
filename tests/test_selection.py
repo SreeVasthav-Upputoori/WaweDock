@@ -55,8 +55,8 @@ def test_delete_selected_residues_rewrites_pdb(window):
     assert wait_until(lambda: True, 0.05)   # flush event loop
     c.delete_selected_residues()
 
-    # new file written
-    assert c.source_pdb.name.endswith("_edited.pdb")
+    # The revision is named after the structure it came from, not a random hex.
+    assert c.source_pdb.name == "3PTB_edit1.pdb"
     after_atoms = _count_atoms(c.source_pdb)
     assert after_atoms < before_atoms
     # selection cleared
@@ -72,7 +72,8 @@ def test_keep_only_shrinks_structure(window):
     c.set_selection({name: [{"chain": "A", "resi": 57}, {"chain": "A", "resi": 102},
                             {"chain": "A", "resi": 195}]}, "")
     c.keep_only_selected_residues()
-    assert c.source_pdb.name.endswith("_edited.pdb")
+    # The revision is named after the structure it came from, not a random hex.
+    assert c.source_pdb.name == "3PTB_edit1.pdb"
     assert _count_atoms(c.source_pdb) < 100   # catalytic triad only
 
 

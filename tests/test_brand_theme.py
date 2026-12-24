@@ -14,7 +14,7 @@ import pytest
 
 from PySide6.QtWidgets import QMenu
 
-from mds.core.paths import assets_dir
+from mds.core.paths import assets_dir, revision_base, revision_path
 from mds.gui.main_window import MainWindow
 from mds.gui.icons import line_icon, names
 from mds.gui.theme import BRAND, DARK, INK, LIGHT, Theme, stylesheet, tokens_for
@@ -107,7 +107,6 @@ def test_the_identity_band_shows_the_open_project(window, tmp_path):
     assert window.brand_header.project.text() == project.name
 
 
-
 def test_the_menus_live_in_the_identity_band(window):
     # One horizontal row carries the commands and one carries the navigation.
     # A menu bar of its own would repeat what the category strip already says.
@@ -128,3 +127,15 @@ def test_the_step_badge_is_round_and_sized_in_pixels(qapp):
     radius = int(re.search(r"border-radius: (\d+)px", rule).group(1))
     assert side % 2 == 0 and radius * 2 == side, rule
     assert side >= 22, "a smaller badge clips its own glyph at the default font"
+
+
+def test_a_structure_revision_is_named_after_its_structure(tmp_path):
+    first = revision_path(tmp_path, "1HVR", "edit", ".pdb")
+    assert first.name == "1HVR_edit1.pdb"
+    first.write_text("x", encoding="utf-8")
+    # A revision of a revision stays named after the original structure, and
+    # never collides with one already written.
+    assert revision_path(tmp_path, first.stem, "edit", ".pdb").name == "1HVR_edit2.pdb"
+    assert revision_path(tmp_path, "1HVR_edit3_repair2", "repair", ".pdb").name == "1HVR_repair1.pdb"
+    assert revision_base("1HVR_edit2") == "1HVR"
+    assert revision_base("my_protein") == "my_protein"

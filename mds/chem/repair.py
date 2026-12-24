@@ -14,13 +14,13 @@ import math
 import random
 import threading
 from pathlib import Path
-from uuid import uuid4
 
 import gemmi
 
 from mds.chem.edit import atom_records
 from mds.chem.health import HealthReport, SIDECHAINS, VDW, check_protein
 from mds.chem.receptor import read_structure
+from mds.core.paths import revision_path
 
 _hydrogen_lock = threading.Lock()
 
@@ -602,7 +602,7 @@ def build_repairs(plan: RepairPlan, selected, output_dir, *, progress=lambda *_:
     directory=Path(output_dir)
     directory.mkdir(parents=True,exist_ok=True)
     suffix='.cif' if source.suffix.lower() in ('.cif','.mmcif') else '.pdb'
-    candidate=directory/f'protein_{uuid4().hex[:12]}_repaired{suffix}'
+    candidate=revision_path(directory,source.stem,'repair',suffix)
     inherited=[a for a in atom_records(st) if physical_key(a) in inherited_keys]
     _write_structure(st,candidate,added+inherited,plan.source_sha256,source)
     saved=read_structure(candidate)

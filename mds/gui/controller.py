@@ -848,14 +848,14 @@ class Controller(QObject):
 
     def _edit_source_pdb(self, residues: list[dict], *, keep: bool) -> None:
         """Write an immutable structural revision and activate it in the viewer."""
-        from uuid import uuid4
         from mds.chem.edit import edit_atoms
+        from mds.core.paths import revision_path
         if self.project is None or self.source_pdb is None or not residues:
             return
         src = self.source_pdb
         edits_dir = self.project.prepared_dir("edited_structure")
         suffix = ".cif" if src.suffix.lower() in (".cif", ".mmcif") else ".pdb"
-        dst = edits_dir / f"structure_{uuid4().hex[:12]}_edited{suffix}"
+        dst = revision_path(edits_dir, src.stem, "edit", suffix)
         try:
             n = edit_atoms(src, dst, residues, keep=keep)
         except (ValueError, RuntimeError, OSError) as exc:
