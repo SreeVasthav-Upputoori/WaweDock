@@ -125,6 +125,9 @@ def stylesheet(t: Tokens, base_pt: float = 9.0) -> str:
 #brandHeader QLabel {{ color: {t.chrome_fg}; }}
 #brandTitle {{ font-weight: 600; }}
 QLabel#brandProject {{ color: {t.chrome_dim}; font-size: {small}pt; }}
+/* A hairline between the identity and the menus, so the band reads as two
+   things on one line rather than one crowded row. */
+#brandDivider {{ background: {t.chrome_dim}; border: none; }}
 
 /* ---------- menu bar ----------
    The menus sit inside the ink band, so they are light on dark and the band

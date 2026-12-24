@@ -12,7 +12,7 @@ from dataclasses import fields
 
 import pytest
 
-from PySide6.QtWidgets import QMenu
+from PySide6.QtWidgets import QApplication, QMenu
 
 from mds.core.paths import assets_dir, revision_base, revision_path
 from mds.gui.main_window import MainWindow
@@ -116,6 +116,23 @@ def test_the_menus_live_in_the_identity_band(window):
     band = window.brand_header
     assert band.row.indexOf(window.menu_bar) < band.row.indexOf(band.project), \
         "the project name belongs at the far end of the band, after the menus"
+
+
+def test_the_band_puts_everything_on_one_centre_line(window):
+    # A menu bar stretched to the band's full height lays its items along the
+    # top edge, which leaves them floating above the mark and the app name.
+    band = window.brand_header
+    window.resize(1200, 800)
+    window.show()
+    QApplication.processEvents()
+    middle = band.height() / 2
+    for name, widget in (("mark", band.mark), ("title", band.title),
+                         ("menus", window.menu_bar), ("project", band.project)):
+        centre = widget.geometry().center().y()
+        assert abs(centre - middle) <= 2, f"{name} sits at {centre}, not on {middle}"
+    assert window.menu_bar.height() < band.height(), \
+        "the menu bar must take its own height, not the band's"
+    window.hide()
 
 
 def test_the_step_badge_is_round_and_sized_in_pixels(qapp):

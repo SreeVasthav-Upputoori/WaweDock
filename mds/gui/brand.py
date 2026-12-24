@@ -66,17 +66,30 @@ class BrandHeader(QFrame):
         self.project = QLabel()
         self.project.setObjectName("brandProject")
         self.project.setTextFormat(Qt.TextFormat.PlainText)
+        self.divider = QFrame()
+        self.divider.setObjectName("brandDivider")
+        self.divider.setFixedWidth(1)
+        self.divider.hide()                      # shown once the menus arrive
         self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(14, 0, 14, 0)
-        self.row.setSpacing(10)
-        self.row.addWidget(self.mark)
-        self.row.addWidget(self.title)
+        self.row.setContentsMargins(16, 0, 16, 0)
+        self.row.setSpacing(12)
+        middle = Qt.AlignmentFlag.AlignVCenter
+        self.row.addWidget(self.mark, 0, middle)
+        self.row.addWidget(self.title, 0, middle)
+        self.row.addWidget(self.divider, 0, middle)
         self.row.addStretch(1)
-        self.row.addWidget(self.project)
+        self.row.addWidget(self.project, 0, middle)
 
     def set_menu_bar(self, bar: QWidget) -> None:
-        """Place the menu bar in the band, just right of the app name."""
-        self.row.insertWidget(2, bar)
+        """Place the menu bar in the band, just right of the app name.
+
+        It is centred rather than stretched: a menu bar given the band's full
+        height lays its items out along the top edge, which leaves them
+        floating above the mark and the app name instead of on their line.
+        """
+        self.divider.setFixedHeight(18)
+        self.divider.show()
+        self.row.insertWidget(3, bar, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def set_project(self, name: str) -> None:
         self.project.setText(name or "No project")
