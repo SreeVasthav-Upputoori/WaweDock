@@ -99,6 +99,10 @@ class Controller(QObject):
         self._contact_queue = LatestJobQueue(runner, self)
         self._box_geometry = boxlib.BoxGeometryCache()
         self.project: Project | None = None
+        #: True when another window has this project open. Saving then keeps the
+        #: previous project file under a timestamp, so neither window's work is
+        #: replaced without trace.
+        self.project_shared = False
         self.source_pdb: Path | None = None
         self.hetero: list[HeteroResidue] = []
         self.receptor: ReceptorResult | None = None
@@ -999,7 +1003,10 @@ class Controller(QObject):
         st["ligand_options"] = self.ligand_options
         st["box"] = self.box.as_dict() if self.box else None
         st["parameters"] = vars(self.params)
-        pr.save()
+        backup = pr.save(keep_previous=self.project_shared)
+        if backup is not None:
+            self.message.emit(f"{pr.name} is open in more than one window; "
+                              f"the previous project file was kept as {backup.name}.")
 
     def load_project_state(self) -> None:
         """Rebuild the workflow from ``project.json`` (called after opening a project)."""

@@ -71,6 +71,7 @@ SCIENTIFIC_NOTICE = (
 )
 
 
+
 #: Toolbar icon edge, in points. Every icon is drawn at this size exactly.
 TOOLBAR_ICON = 20
 
@@ -97,7 +98,8 @@ def app_icon() -> QIcon:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, settings: QSettings, log_dir: Path | None = None, *, use_viewer: bool = True) -> None:
+    def __init__(self, settings: QSettings, log_dir: Path | None = None, *,
+                 use_viewer: bool = True, restore_session: bool = True) -> None:
         super().__init__()
         self.settings = settings
         self.log_dir = log_dir
@@ -142,7 +144,12 @@ class MainWindow(QMainWindow):
 
         self.layouts = LayoutManager(self, settings)
         self.layouts.capture_default()
-        self.layouts.restore_session()
+        # Only one window reads and writes the stored session layout. A second
+        # window restoring it would open exactly on top of the first, and both
+        # would overwrite each other's geometry on close.
+        self._owns_session = restore_session
+        if self._owns_session:
+            self.layouts.restore_session()
         self.set_theme(Theme(settings.value("appearance/theme", Theme.LIGHT.value)))
         self.chemistry_notice=QLabel()
         self.chemistry_notice.setTextFormat(Qt.TextFormat.PlainText)
@@ -390,6 +397,8 @@ class MainWindow(QMainWindow):
         a.add("tools.log_folder", "Open &Log Folder", slot=self._open_log_folder)
         a.add("tools.project_folder", "Open &Project Folder", slot=self._open_project_folder)
         # Window
+        a.add("window.new", "&New Window", slot=self._new_window, shortcut="Ctrl+Shift+N",
+              tip="Open a second window with its own project, viewer and jobs")
         a.add("window.save_layout", "&Save Layout As…", slot=self._save_named_layout)
         a.add("window.reset_layout", "&Reset Layout", slot=self._reset_layout)
         # Help
@@ -444,6 +453,10 @@ class MainWindow(QMainWindow):
         m = menu("&Tools", ["tools.project_folder", "tools.log_folder", None, "tools.cancel_all"])
         m.addMenu("&Diagnostics").addAction(a["tools.selftest"])
         m = mb.addMenu("&Window")
+        m.addAction(a["window.new"])
+        self.open_windows_menu = m.addMenu("&Open Windows")
+        self.open_windows_menu.aboutToShow.connect(self._refresh_open_windows_menu)
+        m.addSeparator()
         panels = m.addMenu("&Panels")
         for dock in (self.dock_project, self.dock_docking, self.dock_properties,
                      self.dock_selection, self.dock_report, self.dock_log,
@@ -1088,11 +1101,74 @@ class MainWindow(QMainWindow):
     def _switch_to_project(self, project: Project) -> None:
         if not self._confirm_project_switch("open another project"):
             return
+        if not self._confirm_shared_project(project):
+            return
         self._reset_workspace()
         self.controller.set_project(project)
         self.controller.load_project_state()
+        self._mark_shared_project()
         self.docking_panel.apply_params(self.controller.params)
         self.status.showMessage(f"Opened {project.name}", 6000)
+
+    # ============================================================ windows
+    def _new_window(self) -> MainWindow:
+        """Open a second window: its own project, viewer, jobs and docks."""
+        from mds.gui import windows
+        windows.register(self)              # a window made before the registry existed
+        return windows.open_window(self.settings, self.log_dir, beside=self)
+
+    def _refresh_open_windows_menu(self) -> None:
+        from mds.gui import windows
+        menu = self.open_windows_menu
+        menu.clear()
+        for window in windows.windows():
+            project = window.controller.project
+            label = f"{project.name} ({window.windowTitle()})" if project else window.windowTitle()
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(window is self)
+            action.triggered.connect(lambda _checked=False, w=window: self._raise_window(w))
+        if menu.isEmpty():
+            menu.addAction("No other window").setEnabled(False)
+
+    @staticmethod
+    def _raise_window(window: MainWindow) -> None:
+        window.showNormal() if window.isMinimized() else None
+        window.raise_()
+        window.activateWindow()
+
+    def _confirm_shared_project(self, project) -> bool:
+        """Warn before a second window opens a project another one already has.
+
+        Both windows write ``project.json`` when they close, so the one that
+        closes last would otherwise replace the other's work without a word.
+        Saving from a shared project keeps the previous file under a timestamp,
+        which this dialog says plainly so the choice is an informed one.
+        """
+        from mds.gui import windows
+        others = [w for w in windows.holders_of(project.root) if w is not self]
+        if not others:
+            return True
+        answer = QMessageBox.warning(
+            self, "Project Already Open",
+            f"{project.name} is open in {len(others)} other window(s).\n\n"
+            "Both windows save to the same project folder. Each save from here "
+            "will keep the previous project file beside it under a timestamp, so "
+            "nothing is lost, but the two windows will not see each other's work "
+            "until you reopen the project.\n\nOpen it here as well?",
+            QMessageBox.StandardButton.Open | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel)
+        return answer == QMessageBox.StandardButton.Open
+
+    def _mark_shared_project(self) -> None:
+        """Tell every window holding this project that saves must keep a backup."""
+        from mds.gui import windows
+        project = self.controller.project
+        if project is None:
+            return
+        holders = windows.holders_of(project.root)
+        for window in holders:
+            window.controller.project_shared = len(holders) > 1
 
     def _reset_workspace(self) -> None:
         if self._pose_review is not None:
@@ -1485,8 +1561,11 @@ class MainWindow(QMainWindow):
             self.job_runner.wait_for_done(8000)
         self.actions_["view.fullscreen"].setChecked(False)
         self.controller.save_project()
-        self.layouts.save_session()
+        if self._owns_session:
+            self.layouts.save_session()
         self.settings.sync()
         logging.getLogger("mds").removeHandler(self.log_panel.handler)
+        from mds.gui import windows
+        windows.forget(self)
         log.info("%s closed", APP_NAME)
         event.accept()
