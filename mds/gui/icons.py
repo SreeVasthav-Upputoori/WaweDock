@@ -21,10 +21,10 @@ _PATHS: dict[str, tuple[str, bool]] = {
     "new": ("M9 2H4v12h8V5zM9 2v3h3M8 7.5v4M6 9.5h4", False),
     "open": ("M2 13V3.5h4.5L8 5h5v2M2 13l2-6h10.5l-2 6z", False),
     "save": ("M2.5 2.5h9l2 2v9h-11zM5 2.5V6h5V2.5M5 13.5V9h6v4.5", False),
-    "structure": ("M8 2.2v3.1M5.4 9.6 3.6 11M10.6 9.6l1.8 1.4M8 5.3 5.2 7.4v3.4"
-                  "L8 12.9l2.8-2.1V7.4zM8 1a1.2 1.2 0 1 0 0 2.4A1.2 1.2 0 0 0 8 1z"
-                  "M2.6 11a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"
-                  "M13.4 11a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", False),
+    "structure": ("M8 4.5v3M6.4 9.4 4.6 11M9.6 9.4l1.8 1.6"
+                  "M8 2.3a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z"
+                  "M3.5 10.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z"
+                  "M12.5 10.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z", False),
     "download": ("M8 2v7.5M5 6.8 8 9.8l3-3M2.8 11.5v2h10.4v-2", False),
     "box": ("M8 1.6 13.8 4.8v6.4L8 14.4 2.2 11.2V4.8zM2.2 4.8 8 8m0 0 5.8-3.2M8 8v6.4", False),
     "play": ("M4.4 2.4 13 8l-8.6 5.6z", True),
@@ -45,11 +45,14 @@ def _svg(name: str, colour: str) -> str:
             f'<path d="{path}" {paint}/></svg>')
 
 
-def line_icon(name: str, colour: str, size: int = 16, ratio: float = 1.0) -> QIcon:
-    """One icon in ``colour``. ``ratio`` is the device pixel ratio to draw for."""
-    if name not in _PATHS:
-        raise KeyError(f"Unknown icon: {name}")
-    side = max(1, int(round(size * max(ratio, 1.0))))
+#: Sizes baked into every icon. A QIcon holding one 16 px bitmap is stretched by
+#: the display's device pixel ratio, which is what makes icons look soft on a
+#: scaled screen. Supplying the whole ladder lets Qt pick an exact match instead:
+#: 16 at 200% asks for 32, and 32 is here.
+_SIZES = (16, 20, 24, 28, 32, 40, 48, 64)
+
+
+def _render(name: str, colour: str, side: int) -> QPixmap:
     pixmap = QPixmap(side, side)
     pixmap.fill(Qt.GlobalColor.transparent)
     renderer = QSvgRenderer(_svg(name, colour).encode("utf-8"))
@@ -57,8 +60,23 @@ def line_icon(name: str, colour: str, size: int = 16, ratio: float = 1.0) -> QIc
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     renderer.render(painter)
     painter.end()
-    pixmap.setDevicePixelRatio(max(ratio, 1.0))
-    return QIcon(pixmap)
+    return pixmap
+
+
+def line_icon(name: str, colour: str, size: int = 16) -> QIcon:
+    """One icon in ``colour``, drawn fresh at every size Qt is likely to ask for.
+
+    ``size`` is the size the caller cares about; it is added to the ladder if it
+    is not already on it, so an unusual toolbar size is still drawn exactly
+    rather than scaled.
+    """
+    if name not in _PATHS:
+        raise KeyError(f"Unknown icon: {name}")
+    icon = QIcon()
+    for side in sorted({*_SIZES, int(size), int(size) * 2}):
+        if side > 0:
+            icon.addPixmap(_render(name, colour, side))
+    return icon
 
 
 def names() -> tuple[str, ...]:

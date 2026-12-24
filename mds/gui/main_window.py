@@ -20,7 +20,7 @@ import platform
 from pathlib import Path
 
 from PySide6 import __version__ as pyside_version
-from PySide6.QtCore import QSettings, QStandardPaths, QTimer, Qt, QUrl, qVersion
+from PySide6.QtCore import QSettings, QSize, QStandardPaths, QTimer, Qt, QUrl, qVersion
 from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QDragEnterEvent, QDropEvent,
                            QIcon, QKeySequence, QPixmap)
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QInputDialog, QLabel,
@@ -70,6 +70,9 @@ SCIENTIFIC_NOTICE = (
     "assumptions that affect results; validate a target by redocking its co-crystal ligand.</p>"
 )
 
+
+#: Toolbar icon edge, in points. Every icon is drawn at this size exactly.
+TOOLBAR_ICON = 20
 
 #: Action key -> icon in :mod:`mds.gui.icons`. These replace Qt's platform
 #: pixmaps, which bring the Windows shell's own colours into the window.
@@ -490,9 +493,8 @@ class MainWindow(QMainWindow):
     def _refresh_icons(self) -> None:
         """Draw the action icons in the current theme's colour."""
         colour = tokens_for(self.current_theme()).ink_2
-        ratio = self.devicePixelRatioF() or 1.0
         for key, name in ACTION_ICONS.items():
-            self.actions_[key].setIcon(line_icon(name, colour, 16, ratio))
+            self.actions_[key].setIcon(line_icon(name, colour, TOOLBAR_ICON))
 
     def _category_selected(self, index: int) -> None:
         """A category click picks the stage that category belongs to."""
@@ -520,6 +522,9 @@ class MainWindow(QMainWindow):
         tb = QToolBar("Workspace", self)
         tb.setObjectName("toolbarWorkspace")
         tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        # An explicit size Qt can match exactly, rather than whatever the style
+        # asks for and then rescales.
+        tb.setIconSize(QSize(TOOLBAR_ICON, TOOLBAR_ICON))
         for keys in (("file.open", "file.save", "file.open_structure", "file.fetch_pdb"),
                      ("docking.box", "docking.run", "docking.cancel"),
                      ("view.reset_camera", "view.fullscreen")):
