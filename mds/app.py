@@ -51,7 +51,10 @@ def _run_gui(arguments, args, log_dir, *, check_startup=False, require_full=Fals
     from mds import APP_NAME, ORG_NAME, __version__
     from mds.core.paths import assets_dir
     # Keep the native dependency import inside the startup error boundary.
-    from mds.gui.main_window import MainWindow
+    # Imported for its side effect: the native dependencies load here, inside
+    # the startup error boundary, rather than wherever a window is first made.
+    from mds.gui.main_window import MainWindow  # noqa: F401
+    from mds.gui import windows as window_registry
 
     if sys.platform=='win32':
         import ctypes
@@ -74,8 +77,10 @@ def _run_gui(arguments, args, log_dir, *, check_startup=False, require_full=Fals
     settings=QSettings(str(Path(temporary.name)/'settings.ini'),QSettings.Format.IniFormat) if temporary else QSettings()
     window=None
     try:
-        window=MainWindow(settings,log_dir=log_dir)
-        window.show();splash.finish(window)
+        # Through the registry, so Window > New Window and this first window
+        # are the same code path and the registry knows what is open.
+        window=window_registry.open_window(settings,log_dir)
+        splash.finish(window)
         if check_startup:
             deadline=time.monotonic()+20
             timer=QTimer(window);timer.setInterval(100)
@@ -98,8 +103,10 @@ def _run_gui(arguments, args, log_dir, *, check_startup=False, require_full=Fals
         return app.exec()
     finally:
         splash.close()
-        if window is not None and window.isVisible():
-            window.close()
+        # Every window, not only the first: each one saves its project on close.
+        for open_window in reversed(window_registry.windows()):
+            if open_window.isVisible():
+                open_window.close()
         if temporary: temporary.cleanup()
 
 

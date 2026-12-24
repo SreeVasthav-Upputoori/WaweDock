@@ -58,11 +58,28 @@ class Project:
         log.info("Project opened: %s", root)
         return project
 
-    def save(self) -> None:
+    def save(self, *, keep_previous: bool = False) -> Path | None:
+        """Write the project state. Returns the backup written, if any.
+
+        ``keep_previous`` copies the current project file aside under a
+        timestamp first. Two windows can hold one project, and without this the
+        one that saves last would replace the other's work with no trace of it.
+        """
+        state_path = self.root / STATE_FILE
+        backup = None
+        if keep_previous and state_path.is_file():
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup = self.root / f"{Path(STATE_FILE).stem}.{stamp}.json"
+            n = 1
+            while backup.exists():
+                backup = self.root / f"{Path(STATE_FILE).stem}.{stamp}_{n}.json"
+                n += 1
+            backup.write_bytes(state_path.read_bytes())
         self.state["saved"] = datetime.now().isoformat(timespec="seconds")
         tmp = self.root / (STATE_FILE + ".tmp")
         tmp.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
-        tmp.replace(self.root / STATE_FILE)  # atomic: a crash never leaves half a file
+        tmp.replace(state_path)  # atomic: a crash never leaves half a file
+        return backup
 
     @property
     def name(self) -> str:
