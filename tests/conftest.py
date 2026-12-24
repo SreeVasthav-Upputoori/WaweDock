@@ -9,13 +9,24 @@ from collections.abc import Callable
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QCoreApplication, QEvent, QSettings  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 
 @pytest.fixture(scope="session")
 def qapp() -> QApplication:
-    return QApplication.instance() or QApplication([])
+    """The application, started the way ``mds.app`` starts the real one.
+
+    The shared-OpenGL-contexts attribute has to be set before the application
+    exists, and the WebEngine viewer needs it: without it the 3D view loses its
+    GL context when the window is resized and never gets it back, which the
+    product never does because ``mds.app`` sets the attribute.
+    """
+    existing = QApplication.instance()
+    if existing is not None:
+        return existing
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+    return QApplication([])
 
 
 @pytest.fixture(autouse=True)

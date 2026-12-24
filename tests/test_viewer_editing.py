@@ -33,11 +33,29 @@ def live_window(qapp, settings, tmp_path):
     window.close()
 
 
-def test_viewport_resizes_without_unpainted_edges(live_window):
+@pytest.fixture
+def real_platform(qapp):
+    """Skip a test that needs a GL context the headless platform cannot keep.
+
+    Under Qt's offscreen platform the viewer's WebGL context is lost the first
+    time the window is resized and never comes back, so a test that resizes and
+    then reads pixels can only run on a real platform.
+    """
+    if qapp.platformName() == "offscreen":
+        pytest.skip("needs a real platform: run with QT_QPA_PLATFORM=windows")
+
+
+def test_viewport_resizes_without_unpainted_edges(live_window, real_platform):
     w = live_window
 
-    def snapshot():
-        return json.loads(js(w.viewer, """JSON.stringify((() => {
+    def snapshot(required=True):
+        """The viewer's geometry, or None while a resize is still in flight.
+
+        Mid-resize the context has no viewport to report yet and the expression
+        below throws, so the poll has to tolerate that. Only a snapshot asked
+        for once the size has settled is required to arrive.
+        """
+        raw = js(w.viewer, """JSON.stringify((() => {
           viewer.render();
           const canvas = viewer.getCanvas(), host = document.getElementById('v');
           const gl = viewer.renderer.getContext(), pixel = new Uint8Array(4), edges = [];
@@ -50,7 +68,11 @@ def test_viewport_resizes_without_unpainted_edges(live_window):
             viewerWidth:viewer.WIDTH,viewerHeight:viewer.HEIGHT,
             canvasWidth:canvas.clientWidth,canvasHeight:canvas.clientHeight,
             buffer:[width,height],viewport:Array.from(gl.getParameter(gl.VIEWPORT)),edges};
-        })())"""))
+        })())""")
+        if not raw:
+            assert not required, "the viewer reported no geometry once it had settled"
+            return None
+        return json.loads(raw)
 
     for workspace, size, background, rgb, zoom in (
         (0, (1150, 750), '#ffffff', (255,255,255), 1),
@@ -62,14 +84,31 @@ def test_viewport_resizes_without_unpainted_edges(live_window):
         w.resize(*size)
         w.viewer.setZoomFactor(zoom)
         js(w.viewer, f"setBackgroundColor('{background}'); true")
-        def fits():
-            state = snapshot()
-            return (state['width'] == state['viewerWidth'] == state['canvasWidth'] and
-                    state['height'] == state['viewerHeight'] == state['canvasHeight'])
-        assert wait_until(fits, 10), snapshot()
+        def agrees(state):
+            return bool(state) and (
+                state['width'] == state['viewerWidth'] == state['canvasWidth'] and
+                state['height'] == state['viewerHeight'] == state['canvasHeight'] and
+                state['viewport'][2:] == state['buffer'] and
+                all(all(abs(pixel[i] - rgb[i]) <= 2 for i in range(3)) and pixel[3] == 255
+                    for pixel in state['edges']))
+
+        # The layout keeps moving for a moment after a resize: the element sizes
+        # agree before the GL viewport is set, and a first correct reading can
+        # still be followed by a stale one. Require the whole state to hold
+        # several times over, so what is asserted below is the settled state
+        # rather than a moment in the middle of the resize.
+        run = [0]
+
+        def settled():
+            run[0] = run[0] + 1 if agrees(snapshot(required=False)) else 0
+            return run[0] >= 3
+
+        assert wait_until(settled, 15), (workspace, size, zoom, snapshot())
         state = snapshot()
         assert state['viewport'][2:] == state['buffer'], state
-        assert all(all(abs(pixel[i] - rgb[i]) <= 2 for i in range(3))
+        # Alpha too: an area the viewport never covered reads back fully
+        # transparent, which on a black background matches on RGB alone.
+        assert all(all(abs(pixel[i] - rgb[i]) <= 2 for i in range(3)) and pixel[3] == 255
                    for pixel in state['edges']), state
         assert w.viewer.page().backgroundColor().name() == background
     # An element-only layout change does not dispatch a browser window resize.
