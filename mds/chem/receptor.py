@@ -415,6 +415,57 @@ def _heavy_atom_counts(st: gemmi.Structure) -> Counter:
     return counts
 
 
+#: PDB2PQR renames every histidine after the protonation state it assigns.
+#: Meeko's template table treats these as exact names with exactly one template
+#: each, while plain ``HIS`` is an *ambiguous* name that expands to nine
+#: candidates, the terminal variants (``CHID``, ``NHIE`` and the rest) included.
+_PDB2PQR_HIS = {"HID", "HIE", "HIP"}
+
+
+def _relax_terminal_histidines(lines: list[str], rep: Report) -> list[str]:
+    """Give back the plain ``HIS`` name to histidines at a chain terminus.
+
+    A chain that begins or ends in a histidine cannot be parameterized
+    otherwise. PDB2PQR writes it as ``HID``/``HIE``/``HIP``, and because those
+    names map to exactly one template each, Meeko tries the *internal* template,
+    finds the terminal oxygen excess and a peptide bond missing, and refuses the
+    whole receptor. Under the name ``HIS`` it tries all nine variants and picks
+    the terminal one, choosing the protonation from the hydrogens PDB2PQR
+    already placed, so nothing about the chemistry is given up here: only the
+    name that was blocking Meeko from seeing the terminus.
+    """
+    # Residue identity is (chain, sequence number, insertion code); TER ends a
+    # chain, and so does running out of records.
+    segments: list[list[int]] = []
+    current: list[int] = []
+    for i, line in enumerate(lines):
+        if line.startswith("TER"):
+            if current:
+                segments.append(current)
+            current = []
+        elif line.startswith("ATOM"):
+            current.append(i)
+    if current:
+        segments.append(current)
+
+    renamed = []
+    for rows in segments:
+        keys = [(lines[i][21], lines[i][22:27]) for i in rows]
+        for terminus in {keys[0], keys[-1]}:
+            if lines[rows[keys.index(terminus)]][17:20].strip() not in _PDB2PQR_HIS:
+                continue
+            state = lines[rows[keys.index(terminus)]][17:20].strip()
+            for i in rows:
+                if (lines[i][21], lines[i][22:27]) == terminus:
+                    lines[i] = lines[i][:17] + "HIS" + lines[i][20:]
+            renamed.append(f"{state} {terminus[0]}:{terminus[1].strip()}")
+    if renamed:
+        rep.info("Terminal histidine(s) written as HIS rather than their PDB2PQR protonation "
+                 f"name so the receptor can be parameterized: {', '.join(sorted(renamed))}. "
+                 "The protonation itself is unchanged; it is carried by the hydrogens.")
+    return lines
+
+
 def _run_meeko(argv: list[str]) -> tuple[int, str]:
     """Call Meeko's ``mk_prepare_receptor`` in-process (works inside a frozen .exe)."""
     from meeko.cli import mk_prepare_receptor
@@ -708,7 +759,9 @@ def prepare_receptor(
 
     # -- re-attach metals and write final PDB
     prepared = out_dir / "receptor_prepared.pdb"
-    lines = [l for l in pdb_h.read_text().splitlines() if not l.startswith(("END", "TER"))]
+    lines = [l for l in pdb_h.read_text().splitlines() if not l.startswith("END")]
+    lines = _relax_terminal_histidines(lines, rep)
+    lines = [l for l in lines if not l.startswith("TER")]
     if len(kept_ions[0]):
         ion_text = _minimal_pdb_text(kept_ions, work / "ions.pdb")
         lines += [l for l in ion_text.splitlines() if l.startswith("HETATM")]

@@ -199,3 +199,67 @@ def test_check_runs_in_background_and_updates_panel(qapp,tmp_path):
     finally:
         runner.wait_for_done(10000)
         panel.close()
+
+
+# ------------------------------------------- terminal histidine parameterization
+def test_a_chain_ending_in_a_histidine_can_still_be_parameterized():
+    """PDB2PQR's protonation names lock Meeko out of its own terminal templates.
+
+    Meeko's template table treats ``HIS`` as an ambiguous name standing for nine
+    templates, the terminal variants included, but ``HID``/``HIE``/``HIP`` as
+    exact names with one template each. PDB2PQR renames every histidine to one
+    of the latter, so a chain that begins or ends in a histidine was matched
+    against the *internal* template, which has no terminal oxygen and expects a
+    peptide bond on both sides. Meeko then refused the entire receptor.
+
+    This is pinned at the level of the rename rather than by running Meeko,
+    which needs a full preparation and about a minute.
+    """
+    from mds.chem.receptor import _relax_terminal_histidines
+    from mds.chem.report import Report
+
+    def atom(serial, name, res, chain, number):
+        return (f"ATOM  {serial:>5} {name:<4} {res} {chain}{number:>4}"
+                f"    {0.0:8.3f}{0.0:8.3f}{0.0:8.3f}  1.00  0.00           "
+                f"{name.strip()[0]}  ")
+
+    lines = [
+        atom(1, " N  ", "HID", "A", 1),      # N-terminal histidine
+        atom(2, " CA ", "HID", "A", 1),
+        atom(3, " N  ", "HIE", "A", 2),      # interior: must keep its name
+        atom(4, " CA ", "HIE", "A", 2),
+        atom(5, " N  ", "HID", "A", 3),      # C-terminal histidine
+        atom(6, " OXT", "HID", "A", 3),
+        "TER",
+        atom(7, " N  ", "HIP", "B", 1),      # a second chain's terminus
+        atom(8, " CA ", "HIP", "B", 1),
+    ]
+    rep = Report()
+    out = _relax_terminal_histidines(list(lines), rep)
+    names = [l[17:20] for l in out if l.startswith("ATOM")]
+
+    assert names == ["HIS", "HIS",          # chain A, N-terminus
+                     "HIE", "HIE",          # interior keeps its protonation name
+                     "HIS", "HIS",          # chain A, C-terminus
+                     "HIS", "HIS"]          # chain B, a one-residue terminus
+    # The user has to be told, because the name in the file no longer matches
+    # the one PDB2PQR chose.
+    text = rep.render()
+    assert "A:1" in text and "A:3" in text and "B:1" in text
+    assert "A:2" not in text
+
+
+def test_relaxing_terminal_histidines_leaves_other_residues_alone():
+    """Only histidines move, and only the ones at a terminus."""
+    from mds.chem.receptor import _relax_terminal_histidines
+    from mds.chem.report import Report
+
+    lines = [
+        "ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00  0.00           N  ",
+        "ATOM      2  N   HID A   2       0.000   0.000   0.000  1.00  0.00           N  ",
+        "ATOM      3  N   GLY A   3       0.000   0.000   0.000  1.00  0.00           N  ",
+    ]
+    rep = Report()
+    out = _relax_terminal_histidines(list(lines), rep)
+    assert [l[17:20] for l in out] == ["ALA", "HID", "GLY"]
+    assert "istidine" not in rep.render()
