@@ -1,0 +1,53 @@
+WaweDock
+Copyright 2026 Sree Vasthav Upputoori
+
+This product is licensed under the Apache License, Version 2.0. See the LICENSE
+file for the full terms.
+
+WaweDock predicts binding poses and reports the scores an empirical scoring
+function assigns to them. Those scores are not measured binding affinities and
+are not evidence of biological activity.
+
+
+-------------------------------------------------------------------------------
+Third-party components
+-------------------------------------------------------------------------------
+
+WaweDock is distributed with, or depends on, the software below. Each remains
+under its own licence, and those licences are redistributed with the installer.
+Nothing here is under the GNU General Public License: every component is either
+permissive or weakly copyleft (LGPL/MPL), which is what allows WaweDock itself
+to be distributed under the Apache License.
+
+  Component          Licence           Used for
+  ---------------------------------------------------------------------------
+  AutoDock Vina      Apache-2.0        the docking engine (bundled binary;
+                                       its licence is in mds/data/vina)
+  RDKit              BSD-3-Clause      cheminformatics and ligand preparation
+  Meeko              LGPL-2.1          receptor and ligand PDBQT preparation
+  PDB2PQR            BSD-3-Clause      protonation and missing-atom rebuilding
+  PROPKA             LGPL-2.1          pKa prediction used by PDB2PQR
+  gemmi              MPL-2.0           structure file parsing
+  ProLIF             Apache-2.0        protein-ligand interaction fingerprints
+  NumPy              BSD-3-Clause      numerical work
+  SciPy              BSD-3-Clause      numerical work
+  pandas             BSD-3-Clause      tabular results and export
+  openpyxl           MIT               Excel export
+  Matplotlib         PSF-based         plots
+  Pillow             MIT-CMU           image handling
+  PySide6 / Qt 6     LGPL-3.0          the user interface
+  3Dmol.js           BSD-3-Clause      the 3D viewer (mds/assets/viewer)
+  vis-network        MIT               interaction diagrams (mds/assets/viewer)
+
+Optional components, used only when installed:
+
+  OpenMM             MIT / LGPL        structure repair and minimisation
+  PDBFixer           MIT               structure repair
+  Biopython          BSD-3-Clause      structure handling
+
+Qt and PySide6 are used under the LGPL version 3. WaweDock is distributed as a
+one-folder build in which the Qt libraries remain separate, replaceable files,
+so a recipient may substitute their own build of Qt as the LGPL requires.
+
+Trademark: the Apache License grants no rights in the name "WaweDock". A fork
+is free to use this code, but not to present itself as WaweDock.

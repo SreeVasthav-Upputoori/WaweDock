@@ -22,6 +22,11 @@ Compression=lzma2
 SolidCompression=yes
 ChangesAssociations=yes
 WizardStyle=modern
+; Apache-2.0 section 4: recipients get the licence, and the NOTICE travels
+; with the distribution. The licence page is shown before anything is written.
+LicenseFile=..\LICENSE
+AppCopyright=Copyright 2026 Sree Vasthav Upputoori
+AppPublisher=Sree Vasthav Upputoori
 #if GetEnv("WAWEDOCK_SIGNED_RELEASE") != "1"
   #error "Use scripts/build_windows_release.ps1 to build a signed, startup-checked installer."
 #endif
@@ -30,6 +35,8 @@ SignedUninstaller=yes
 
 [Files]
 Source: "..\dist\WaweDock\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\WaweDock"; Filename: "{app}\WaweDock.exe"; AppUserModelID: "WaweDock.Desktop"

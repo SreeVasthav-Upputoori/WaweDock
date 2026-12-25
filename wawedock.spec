@@ -11,7 +11,10 @@ if edition not in ('Full','Protein'): raise ValueError('WAWEDOCK_BUILD_EDITION m
 metadata=Path('build/release-metadata/build-info.json')
 metadata.parent.mkdir(parents=True,exist_ok=True)
 metadata.write_text(json.dumps({'edition':edition}),encoding='utf-8')
-datas = [("mds/data", "mds/data"), ("mds/assets", "mds/assets"),(str(metadata),"mds")]
+# The Apache License requires that recipients get a copy of it and that the
+# NOTICE travels with the distribution, so both are part of the build.
+datas = [("mds/data", "mds/data"), ("mds/assets", "mds/assets"),(str(metadata),"mds"),
+         ("LICENSE","."),("NOTICE",".")]
 binaries = []
 hiddenimports=[]
 packages=('meeko','pdb2pqr','propka','gemmi') if edition=='Full' else ('gemmi',)
