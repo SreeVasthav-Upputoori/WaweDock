@@ -118,6 +118,10 @@ class PoseConsistency:
     consensus: float = 0.0
     verdict: str = OUTLIER
     notes: tuple[str, ...] = field(default_factory=tuple)
+    #: Each axis on its own 0 to 1 scale, or ``None`` where it could not be
+    #: computed. Kept so that what went into the consensus can be shown beside
+    #: it, rather than a single number standing in for five different claims.
+    axes: dict[str, float | None] = field(default_factory=dict)
 
     @property
     def best_rmsd(self) -> float | None:
@@ -450,7 +454,7 @@ def compare(reference: Chem.Mol, pose: Chem.Mol, label: str, *,
         missed_features=missed, centroid_shift=shift, axis_angle=angle, flipped=flipped,
         usr=usr, volume_overlap=volume, consensus=score,
         verdict=verdict(score, flipped=flipped, ifp_tanimoto=ifp["ifp_tanimoto"]),
-        notes=tuple(notes),
+        notes=tuple(notes), axes=axes,
     )
 
 

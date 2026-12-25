@@ -65,9 +65,9 @@ def test_scores_from_two_programs_are_not_treated_as_comparable(tmp_path):
     assert not scores_comparable(read_poses([smina, gold]))
 
 
-def test_a_file_without_bond_orders_is_refused_with_a_reason(tmp_path):
-    path = tmp_path / "poses.pdbqt"
-    path.write_text("MODEL 1\nENDMDL\n")
+def test_a_pdb_is_refused_because_nothing_in_it_rebuilds_the_bonds(tmp_path):
+    path = tmp_path / "poses.pdb"
+    path.write_text("ATOM      1  C   LIG A   1       0.0   0.0   0.0\nEND\n")
     with pytest.raises(PoseImportError) as exc:
         read_poses(path)
     assert "bond orders" in str(exc.value)
@@ -125,3 +125,88 @@ def test_the_job_input_is_the_shape_the_consistency_job_expects(tmp_path):
     assert triples[0][0] == ("a", 1)
     assert triples[0][1] == "a #1"
     assert triples[0][2].GetNumConformers() == 1
+
+
+# ---------------------------------------------------------------- PDBQT
+import glob
+from pathlib import Path
+
+DEMO_PDBQT = sorted(glob.glob("docs/demo/run/project/runs/*/*/conf1/poses.pdbqt"))
+needs_demo = pytest.mark.skipif(not DEMO_PDBQT, reason="no cached demo run on this machine")
+
+
+@needs_demo
+def test_a_meeko_pdbqt_is_rebuilt_with_its_real_bond_orders():
+    from rdkit import Chem
+
+    result = read_poses([Path(DEMO_PDBQT[0])])
+    pose = result.poses[0]
+    smiles = Chem.MolToSmiles(Chem.RemoveHs(pose.mol))
+    assert "c1ccccc1" in smiles or "c1ccc" in smiles, smiles
+    assert pose.mol.GetNumConformers() == 1, "one molecule per pose, not one carrying them all"
+
+
+@needs_demo
+def test_the_vina_score_is_read_from_the_pdbqt():
+    result = read_poses([Path(DEMO_PDBQT[0])])
+    assert result.poses[0].score_tag == "vina_affinity"
+    assert result.poses[0].score < 0
+    # Vina writes its poses best first, so pose 1 must not be worse than pose 2.
+    assert result.poses[0].score <= result.poses[1].score
+
+
+@needs_demo
+def test_a_run_laid_out_as_ligand_conf_poses_names_the_ligand():
+    """``aspirin/conf1/poses.pdbqt`` is aspirin, not "conf1" and not "poses"."""
+    result = read_poses([Path(p) for p in DEMO_PDBQT])
+    assert len(result.compounds) == len(DEMO_PDBQT), result.compounds
+    assert "conf1" not in result.compounds and "poses" not in result.compounds
+
+
+def test_a_pdbqt_without_a_smiles_record_is_refused_with_the_remedy(tmp_path):
+    path = tmp_path / "old.pdbqt"
+    path.write_text("MODEL 1\nATOM      1  C   LIG A   1       0.0   0.0   0.0\nENDMDL\n")
+    with pytest.raises(PoseImportError) as exc:
+        read_poses(path)
+    assert "REMARK SMILES" in str(exc.value)
+    assert "Meeko" in str(exc.value), "the message has to say what to do instead"
+
+
+def test_two_different_molecules_never_share_one_compound_name(tmp_path):
+    """Names come from files, and two files can offer the same one."""
+    from rdkit import Chem
+    from rdkit.Chem import rdDistGeom
+
+    def write(folder, smiles):
+        folder.mkdir(parents=True)
+        mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+        rdDistGeom.EmbedMolecule(mol, randomSeed=7)
+        writer = Chem.SDWriter(str(folder / "poses.sdf"))
+        writer.write(mol)
+        writer.close()
+        return folder / "poses.sdf"
+
+    one = write(tmp_path / "a" / "ligand", "CCO")
+    two = write(tmp_path / "b" / "ligand", "c1ccccc1O")
+    result = read_poses([one, two])
+    assert len(result.compounds) == 2, result.compounds
+    assert result.compounds[0] == "ligand"
+    assert result.compounds[1] != "ligand", "the second must not be merged into the first"
+
+
+def test_the_same_molecule_in_two_files_stays_one_compound(tmp_path):
+    from rdkit import Chem
+    from rdkit.Chem import rdDistGeom
+
+    def write(folder):
+        folder.mkdir(parents=True)
+        mol = Chem.AddHs(Chem.MolFromSmiles("CCO"))
+        rdDistGeom.EmbedMolecule(mol, randomSeed=7)
+        writer = Chem.SDWriter(str(folder / "poses.sdf"))
+        writer.write(mol)
+        writer.close()
+        return folder / "poses.sdf"
+
+    result = read_poses([write(tmp_path / "a" / "lig"), write(tmp_path / "b" / "lig")])
+    assert result.compounds == ["lig"]
+    assert [p.rank for p in result.poses] == [1, 2]

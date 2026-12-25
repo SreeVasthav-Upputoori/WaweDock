@@ -15,8 +15,9 @@ from mds.chem.pose_consistency import (CAVEAT, CONSERVED, DIFFERENT, FLIPPED, ME
                                        OUTLIER, PARTIAL, VERDICT_THRESHOLDS, ConsistencyOptions,
                                        rows)
 from mds.chem.pose_import import CAVEAT as IMPORT_CAVEAT
-from mds.chem.pose_import import (SUPPORTED_SUFFIXES, ImportedPoses, PoseImportError, read_poses,
-                                  read_reference, scores_comparable)
+from mds.chem.pose_import import (SUPPORTED_SUFFIXES, ImportedPoses, PoseImportError,
+                                  example_files, read_poses, read_reference, scores_comparable)
+from mds.gui.panels.axis_radar import AxisRadar
 from mds.gui.panels.common import CaveatBar
 
 COLUMNS = [
@@ -110,6 +111,11 @@ class ConsistencyPanel(QWidget):
         self.load_reference_btn.setToolTip("Read the reference binding mode from a file: "
                                            "a co-crystal ligand, or a pose you trust.")
         self.load_reference_btn.clicked.connect(self._ask_for_reference)
+        self.example_btn = QPushButton("Load example")
+        self.example_btn.setToolTip("Four compounds docked against trypsin, measured against "
+                                    "benzamidine's crystal pose. Real data from a real run, so "
+                                    "the screen can be tried without having any of your own.")
+        self.example_btn.clicked.connect(self.load_example)
 
         self.reference = QComboBox()
         self.reference.setToolTip("The trusted pose every other pose is measured against.")
@@ -167,6 +173,11 @@ class ConsistencyPanel(QWidget):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemSelectionChanged.connect(self._row_selected)
 
+        # The consensus is one number standing in for five claims; this says
+        # which claims it is making, beside the words that spell them out.
+        self.radar = AxisRadar()
+        self.radar.setVisible(False)
+
         self.detail = QTextEdit()
         self.detail.setReadOnly(True)
         self.detail.setPlaceholderText("Select a pose to see which reference contacts it keeps, "
@@ -179,7 +190,8 @@ class ConsistencyPanel(QWidget):
         sources = QHBoxLayout()
         sources.setSpacing(4)
         for widget in (self.source, self.load_poses_btn, _separator(),
-                       label, self.reference, self.use_pose_btn, self.load_reference_btn):
+                       label, self.reference, self.use_pose_btn, self.load_reference_btn,
+                       _separator(), self.example_btn):
             sources.addWidget(widget)
         sources.setStretchFactor(self.reference, 1)
         sources.addStretch(0)
@@ -190,12 +202,20 @@ class ConsistencyPanel(QWidget):
         controls.addStretch(1)
         controls.addWidget(self.headline, 1)
 
+        bottom = QWidget()
+        bottom_row = QHBoxLayout(bottom)
+        bottom_row.setContentsMargins(0, 0, 0, 0)
+        bottom_row.setSpacing(6)
+        bottom_row.addWidget(self.radar)
+        bottom_row.addWidget(self.detail, 1)
+
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(self.table)
-        split.addWidget(self.detail)
+        split.addWidget(bottom)
         split.setStretchFactor(0, 4)
         split.setStretchFactor(1, 1)
-        self.detail.setMaximumHeight(140)
+        self.detail.setMaximumHeight(160)
+        self.radar.setMaximumHeight(160)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 2, 0, 0)
@@ -335,6 +355,21 @@ class ConsistencyPanel(QWidget):
             self.reference.setCurrentIndex(position)
         return True
 
+    def load_example(self) -> bool:
+        """Load the worked example, so the screen can be seen working in one press."""
+        reference, docked = example_files()
+        missing = [path.name for path in (reference, docked) if not path.is_file()]
+        if missing:
+            self.status.setText(f"The example data is not installed: {', '.join(missing)}.")
+            return False
+        self.source.setCurrentIndex(self.source.findData("files"))
+        if not self.load_poses([docked]) or not self.load_reference(reference):
+            return False
+        self.status.setText(
+            "Example loaded: four compounds docked against trypsin, to be measured against "
+            "benzamidine's crystal pose. Press \u201cCompare all poses\u201d.")
+        return True
+
     def _start_folder(self) -> Path:
         project = getattr(self.c, "project", None)
         return Path(project.root) if project is not None else Path.home()
@@ -378,6 +413,8 @@ class ConsistencyPanel(QWidget):
         self.table.setRowCount(0)
         self.detail.clear()
         self.detail.setVisible(False)
+        self.radar.clear()
+        self.radar.setVisible(False)
         self.export_btn.setEnabled(False)
         self.status.setText("Choose a reference pose, then compare.")
         self.refresh_references()       # last, so it can replace that with the no-reference hint
@@ -524,6 +561,8 @@ class ConsistencyPanel(QWidget):
             parts.append(block("Notes", result.notes))
         self.detail.setHtml("".join(parts))
         self.detail.setVisible(True)
+        self.radar.set_result(result)
+        self.radar.setVisible(self.radar.has_data())
 
     # ------------------------------------------------------------------------ export
     def _export(self) -> None:

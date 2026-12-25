@@ -132,3 +132,34 @@ def test_the_headline_counts_compounds_not_poses(poselab):
     tab._results = [_Result(CONSERVED), _Result("Different"), _Result(PARTIAL),
                     _Result("Outlier")]
     assert tab._headline() == "2 of 3 compound(s) reproduce the reference binding mode"
+
+
+# ------------------------------------------------------------------ worked example
+def test_the_example_loads_real_data_in_one_press(poselab):
+    """The example exists so the screen can be tried by someone with no data of their own."""
+    tab = poselab.consistency_panel
+    assert tab.load_example(), tab.status.text()
+    assert tab._imported.compounds == ["aspirin", "benzamidine", "caffeine", "ibuprofen"]
+    assert len(tab._imported.poses) == 20
+    assert tab.reference.currentData() == "file"
+    assert tab.compare_btn.isEnabled()
+
+
+def test_the_example_carries_the_scores_the_run_actually_produced(poselab):
+    """Nothing in the example is invented, so the numbers must be the real ones."""
+    tab = poselab.consistency_panel
+    assert tab.load_example()
+    best = {p.compound: p.score for p in tab._imported.poses if p.rank == 1}
+    assert best["benzamidine"] == pytest.approx(-6.017, abs=1e-3)
+    assert best["aspirin"] == pytest.approx(-5.422, abs=1e-3)
+
+
+def test_the_example_can_be_compared_end_to_end(poselab):
+    tab = poselab.consistency_panel
+    assert tab.load_example()
+    tab.compare_btn.click()
+    assert wait_until(lambda: tab.table.rowCount() > 0, 180), tab.status.text()
+    assert tab.table.rowCount() == 20
+    assert "of 4 compound(s)" in tab.headline.text(), tab.headline.text()
+    # Benzamidine IS the reference ligand, so its best pose has to come out on top.
+    assert tab.table.item(0, 0).text().startswith("benzamidine"), tab.table.item(0, 0).text()
