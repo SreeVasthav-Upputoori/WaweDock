@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSpinBox,
@@ -35,6 +36,16 @@ STEP_TITLES = ("Receptor Preparation", "Ligand Preparation", "Docking Box Config
 
 #: Statuses that mean the step cannot be considered finished.
 NEEDS_ATTENTION = frozenset({"Needs attention", "Failed", "Cancelled"})
+
+
+def _badge_tick(label, size: int):
+    """The done tick, drawn to fit ``label`` at the display's own resolution."""
+    from mds.gui.icons import glyph
+    window = label.window().windowHandle()
+    screen = window.screen() if window is not None else None
+    ratio = screen.devicePixelRatio() if screen is not None else label.devicePixelRatioF()
+    # Inside the round badge, so a little smaller than the badge itself.
+    return glyph("tick", "#FFFFFF", max(8, round(size * 0.62)), ratio)
 
 
 def _set_state(widget, state: str) -> None:
@@ -156,6 +167,21 @@ class DockingPanel(QScrollArea):
         self._site_changed()
         self._refresh_steps()
 
+    def _set_badge(self, badge, done: bool, number: int) -> None:
+        """Show the tick or the step number in ``badge``.
+
+        The tick is drawn, not typed. U+2713 is missing from most UI fonts, so
+        it arrives from whatever fallback the system has: lighter than the rest
+        of the interface, vertically off-centre in a round badge, and against a
+        saturated fill it reads as a grey smudge rather than a tick.
+        """
+        if done:
+            badge.setText("")
+            badge.setPixmap(_badge_tick(badge, badge.width() or 24))
+        else:
+            badge.setPixmap(QPixmap())      # clearPixmap keeps the old size hint
+            badge.setText(str(number))
+
     def show_step(self, index: int) -> None:
         """Expand one step, or collapse all with -1, retaining every control value."""
         if index < -1 or index >= len(self.step_pages):
@@ -228,7 +254,7 @@ class DockingPanel(QScrollArea):
                      "running" if statuses[i] == "Running" else
                      "done" if completed[i] else "todo")
             badge = self.step_badges[i]
-            badge.setText("\u2713" if completed[i] else str(i + 1))
+            self._set_badge(badge, completed[i], i + 1)
             self.step_labels[i].setText(statuses[i])
             for widget in (badge, self.step_labels[i]):
                 _set_state(widget, state)

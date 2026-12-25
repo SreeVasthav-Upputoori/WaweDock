@@ -32,14 +32,24 @@ _PATHS: dict[str, tuple[str, bool]] = {
     "reset": ("M13.3 8A5.3 5.3 0 1 1 11.6 4.1M13.4 1.9v3.1h-3.1", False),
     "fullscreen": ("M2.6 6V2.6H6M10 2.6h3.4V6M13.4 10v3.4H10M6 13.4H2.6V10", False),
     "undo": ("M5.4 3 2.4 6l3 3M2.4 6H10a3.5 3.5 0 0 1 0 7H6", False),
+    # Drawn rather than written: the tick character U+2713 is not in every UI
+    # font, so it is served by whatever fallback the system picks. That glyph is
+    # thinner than the rest of the interface and sits off-centre in a round
+    # badge, which against a saturated fill reads as grey and smudged.
+    "tick": ("M3.6 8.4 6.6 11.4 12.4 5", False),
     "redo": ("M10.6 3l3 3-3 3M13.6 6H6a3.5 3.5 0 0 0 0 7h4", False),
 }
+
+
+#: Strokes heavier than the 1.5 unit default, for icons that have to hold their
+#: own against a filled background rather than sit on the page.
+_WEIGHTS = {"tick": 2.2}
 
 
 def _svg(name: str, colour: str) -> str:
     path, filled = _PATHS[name]
     paint = (f'fill="{colour}" stroke="none"' if filled else
-             f'fill="none" stroke="{colour}" stroke-width="1.5" '
+             f'fill="none" stroke="{colour}" stroke-width="{_WEIGHTS.get(name, 1.5)}" '
              'stroke-linecap="round" stroke-linejoin="round"')
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
             f'<path d="{path}" {paint}/></svg>')
@@ -77,6 +87,22 @@ def line_icon(name: str, colour: str, size: int = 16) -> QIcon:
         if side > 0:
             icon.addPixmap(_render(name, colour, side))
     return icon
+
+
+def glyph(name: str, colour: str, size: int, ratio: float = 1.0) -> QPixmap:
+    """One icon as a pixmap laid out at ``size``, drawn at the display's own
+    resolution.
+
+    A pixmap handed to a QLabel without a device pixel ratio is stretched by the
+    display's scale factor, so it is drawn at ``size * ratio`` real pixels and
+    then told what that ratio is.
+    """
+    if name not in _PATHS:
+        raise KeyError(f"Unknown icon: {name}")
+    ratio = max(1.0, float(ratio))
+    pixmap = _render(name, colour, max(1, round(size * ratio)))
+    pixmap.setDevicePixelRatio(ratio)
+    return pixmap
 
 
 def names() -> tuple[str, ...]:

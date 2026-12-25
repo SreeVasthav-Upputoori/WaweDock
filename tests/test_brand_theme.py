@@ -194,3 +194,38 @@ def test_the_startup_image_is_scaled_for_the_display(qapp):
     assert splash.devicePixelRatio() == ratio
     assert splash.width() == round(280 * ratio)
     assert splash.width() / splash.devicePixelRatio() == 280
+
+
+def test_the_done_tick_is_drawn_not_typed(qapp):
+    """U+2713 is not in most UI fonts, so writing it leaves the system to choose.
+
+    The fallback glyph is lighter than the rest of the interface and sits off
+    the badge's optical centre, which against the green fill read as a grey
+    smudge. Drawing it keeps the weight and the colour under our control.
+    """
+    from mds.gui.icons import glyph, names
+
+    assert "tick" in names()
+    mark = glyph("tick", "#FFFFFF", 16, 2.0)
+    assert mark.devicePixelRatio() == 2.0
+    assert mark.width() == 32            # drawn at the display's resolution
+    assert mark.width() / mark.devicePixelRatio() == 16
+
+    image = mark.toImage()
+    white = sum(1 for y in range(image.height()) for x in range(image.width())
+                if image.pixelColor(x, y).alpha() > 128
+                and image.pixelColor(x, y).lightness() > 200)
+    assert white > 40, "the tick should be drawn in the colour it was asked for"
+
+
+def test_a_step_badge_shows_a_tick_or_its_number_but_never_both(qapp, tmp_path):
+    """Switching between the two must not leave the old one behind."""
+    from PySide6.QtWidgets import QLabel
+    from mds.gui.panels.docking_panel import DockingPanel
+
+    badge = QLabel()
+    badge.resize(24, 24)
+    DockingPanel._set_badge(None, badge, True, 1)
+    assert badge.text() == "" and not badge.pixmap().isNull()
+    DockingPanel._set_badge(None, badge, False, 1)
+    assert badge.text() == "1" and badge.pixmap().isNull()
