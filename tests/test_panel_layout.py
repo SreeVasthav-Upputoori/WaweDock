@@ -76,7 +76,7 @@ def test_display_toggles_are_in_the_menu_and_still_drive_the_viewer(qapp):
 def test_results_focus_review_hides_analysis_chrome(results):
     results.focus_review.setChecked(True)
     assert results.analysis_tabs.isHidden()
-    assert results.focus_review.text() == "Show analysis"
+    assert results.focus_review.text() == "Show contacts"
     results.focus_review.setChecked(False)
     assert not results.analysis_tabs.isHidden()
     assert results.focus_review.text() == "Focus review"
@@ -84,15 +84,16 @@ def test_results_focus_review_hides_analysis_chrome(results):
 
 @pytest.fixture
 def results(qapp, tmp_path):
+    from conftest import review_screens
     from mds.gui.controller import Controller
-    from mds.gui.panels.results_panel import ResultsPanel
     from mds.jobs import JobRunner
     from mds.project import Project
 
     controller = Controller(JobRunner())
     controller.set_project(Project.create(tmp_path / "project"))
-    panel = ResultsPanel(controller)
+    panel = review_screens(controller)
     yield panel
+    panel.poselab.close()
     panel.close()
 
 
@@ -101,21 +102,16 @@ def test_the_results_panel_leaves_room_for_its_tables(results):
     results.resize(980, 760)
     results.show()
     assert results.minimumSizeHint().height() <= 480
-    assert results.consistency_panel.sizeHint().height() <= 320
-    # The six analysis views sit under three categories. Every bar has to fit
-    # the panel's width: a tab that does not fit hides behind a scroll arrow,
-    # and the view behind it is one the user cannot reach.
-    categories = results.analysis_tabs
-    groups = (results.results_tabs, results.interaction_tabs, results.advanced_tabs)
-    assert categories.count() == len(groups)
-    assert sum(group.count() for group in groups) == 6
-    for tabs in (categories, *groups):
+    # One flat bar on each screen, not categories nested inside categories.
+    # Every bar has to fit the panel's width: a tab that does not fit hides
+    # behind a scroll arrow, and the view behind it is one nobody can reach.
+    for tabs in (results.analysis_tabs, results.poselab.tabs):
         assert tabs.tabBar().sizeHint().width() <= results.width(), \
             [tabs.tabText(i) for i in range(tabs.count())]
 
 
 def test_the_consistency_detail_pane_appears_only_when_it_has_something_to_say(results):
-    tab = results.consistency_panel
+    tab = results.poselab.consistency_panel
     # isHidden, not isVisible: the panel itself has no parent window in this test.
     assert tab.detail.isHidden()
     tab._show_detail(_stub_result())
@@ -133,7 +129,7 @@ def _stub_result():
 
 def test_the_axes_button_names_what_is_switched_off(results):
     """A disabled axis must be visible from the closed button, not only inside the menu."""
-    tab = results.consistency_panel
+    tab = results.poselab.consistency_panel
     assert tab.axes_btn.text() == "All axes"
     tab.shape.setChecked(False)
     assert tab.axes_btn.text() == "Axes (2/3)"

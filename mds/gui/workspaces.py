@@ -14,15 +14,23 @@ from PySide6.QtWidgets import QLabel, QSplitter, QTabBar, QVBoxLayout, QWidget
 STAGES = (
     ("1  Prepare", "Load a protein, prepare the receptor, and add ligands."),
     ("2  Dock", "Choose the binding site, review the box, and run docking."),
-    ("3  Review", "Browse poses with a locked reference and inspect their analysis."),
+    ("3  Review", "Pick a pose and look at the contacts it makes with the receptor."),
+    ("PoseLab", "Measure docked compounds against a reference binding mode and rank them."),
 )
 
 #: Category index (see ``brand.CATEGORIES``) -> stage index (see ``STAGES``).
-CATEGORY_STAGE = (0, 0, 1, 2, 2)
+#: Every category that has a screen of its own gets a stage of its own. Two
+#: categories sharing a stage means clicking between them changes nothing on
+#: screen, which is how Interactions and Analysis came to be the same page.
+CATEGORY_STAGE = (0, 0, 1, 2, 3)
 
 #: The category to show when a stage is reached some other way, such as by a
 #: docking step or by restoring a saved layout.
-STAGE_CATEGORY = (0, 2, 3)
+STAGE_CATEGORY = (0, 2, 3, 4)
+
+#: Stages whose panel wants the whole window, so the modelling docks step
+#: aside while they are shown and are put back afterwards.
+FULL_WIDTH_STAGES = (2, 3)
 
 
 class WorkspaceHost(QWidget):
@@ -62,7 +70,9 @@ class WorkspaceHost(QWidget):
         self.splitter.setObjectName('resultsWorkspaceSplit')
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(viewport)
-        self._results = None
+        #: stage index -> the panel shown beside the viewer on that stage. A
+        #: stage with no entry here shows the viewer and the docks alone.
+        self._side_panels: dict[int, QWidget] = {}
         self._focus = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -77,13 +87,19 @@ class WorkspaceHost(QWidget):
         self.nav = nav
         self._update_visibility()
 
-    def set_results(self, results):
-        self._results = results
-        self.splitter.insertWidget(0, results)
+    def set_side_panel(self, stage, panel):
+        """Put ``panel`` beside the viewer, shown only while ``stage`` is current."""
+        self._side_panels[stage] = panel
+        self.splitter.insertWidget(0, panel)
         self.splitter.setStretchFactor(0, 2)
         self.splitter.setStretchFactor(1, 3)
         self.splitter.setSizes([550, 850])
-        results.hide()
+        panel.hide()
+
+    @property
+    def _results(self):
+        """The stage 2 panel, kept for callers that still ask for it by name."""
+        return self._side_panels.get(2)
 
     def _changed(self, index):
         self._update_stage_text(index)
@@ -99,8 +115,9 @@ class WorkspaceHost(QWidget):
         if self.nav is not None:
             self.nav.setVisible(not self._focus)
         self.stage_header.setVisible(not self._focus)
-        if self._results is not None:
-            self._results.setVisible(self.tabs.currentIndex() == 2 and not self._focus)
+        stage = self.tabs.currentIndex()
+        for index, panel in self._side_panels.items():
+            panel.setVisible(stage == index and not self._focus)
 
     def set_focus_mode(self, enabled):
         self._focus = enabled

@@ -13,7 +13,7 @@ from the logo mark, which is the logo.
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QSizePolicy, QTabBar, QToolButton,
@@ -29,8 +29,8 @@ CATEGORIES = (
     ("Structure", "Load a protein, inspect it, and clean it up."),
     ("Ligands", "Bring in ligands, draw them, and prepare them for docking."),
     ("Docking", "Set the binding site, choose search settings, and run docking."),
-    ("Interactions", "Review poses and the contacts they make with the receptor."),
-    ("Analysis", "Compare runs, score distributions and descriptors."),
+    ("Interactions", "Look at one pose at a time and the contacts it makes."),
+    ("PoseLab", "Rank docked compounds by how well they reproduce a reference binding mode."),
 )
 
 
@@ -204,6 +204,28 @@ class DockTitleBar(QWidget):
         self.label.setText(self.dock.windowTitle())
 
 
+class _CategoryTabBar(QTabBar):
+    """Category tabs that keep one width whether or not they are selected.
+
+    The selected category is drawn in a heavier weight, but Qt measures a tab in
+    the weight it has while unselected, so a name whose heavier form is wider
+    than its measured box is drawn clipped: "PoseLab" lost its last two letters
+    for want of a single pixel. Reserving the heavier width for every tab fixes
+    that, and as a side effect the strip stops shifting sideways as the
+    selection moves from one category to the next.
+    """
+
+    def tabSizeHint(self, index: int):  # noqa: N802 - Qt's name
+        size = super().tabSizeHint(index)
+        text = self.tabText(index)
+        heavy = QFont(self.font())
+        heavy.setWeight(QFont.Weight.DemiBold)
+        grown = QFontMetrics(heavy).horizontalAdvance(text) - \
+            QFontMetrics(self.font()).horizontalAdvance(text)
+        size.setWidth(size.width() + max(0, grown) + 2)
+        return size
+
+
 class CategoryBar(QFrame):
     """The strip of task categories under the menu bar."""
 
@@ -212,8 +234,13 @@ class CategoryBar(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("categoryBar")
-        self.tabs = QTabBar()
+        self.tabs = _CategoryTabBar()
         self.tabs.setExpanding(False)
+        # Off, or Qt keeps room at the right edge for scroll arrows it never
+        # needs here and draws the last category clipped: "PoseLab" arrived as
+        # "Posel". The strip is laid out at its own size hint, so every category
+        # always fits and there is nothing to scroll to.
+        self.tabs.setUsesScrollButtons(False)
         self.tabs.setDocumentMode(True)
         self.tabs.setDrawBase(False)
         self.tabs.setFocusPolicy(Qt.FocusPolicy.TabFocus)

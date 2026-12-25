@@ -46,13 +46,15 @@ from mds.gui.panels.project_explorer import ProjectExplorer
 from mds.gui.panels.properties_panel import PropertiesPanel
 from mds.gui.panels.selection_panel import SelectionPanel
 from mds.gui.panels.protein_health import ProteinHealthPanel
+from mds.gui.panels.poselab_panel import PoseLabPanel
 from mds.gui.panels.results_panel import ReportPanel, ResultsPanel
 from mds.gui.panels.similarity_dialog import SimilarityDialog
 from mds.gui.panels.run_comparison_dialog import RunComparisonDialog
 from mds.gui.status_bar import StudioStatusBar
 from mds.gui.theme import Theme, apply_theme, tokens_for
 from mds.gui.viewport import ViewportHost
-from mds.gui.workspaces import CATEGORY_STAGE, STAGE_CATEGORY, WorkspaceHost
+from mds.gui.workspaces import (CATEGORY_STAGE, FULL_WIDTH_STAGES, STAGE_CATEGORY, STAGES,
+                                WorkspaceHost)
 from mds.jobs import JobRunner
 from mds.jobs.diagnostics import JobSystemSelfTest
 from mds.project import Project
@@ -208,14 +210,14 @@ class MainWindow(QMainWindow):
 
     def _on_workspace_changed(self, index: int) -> None:
         previous = self._workspace_mode
-        if index == 2:
-            if previous != 2 and not self._restoring_workspace:
+        if index in FULL_WIDTH_STAGES:
+            if previous not in FULL_WIDTH_STAGES and not self._restoring_workspace:
                 self._modeling_state = self.saveState(LAYOUT_VERSION)
             for dock in (self.dock_project, self.dock_docking, self.dock_selection, self.dock_properties, self.dock_health,
                          self.dock_report, self.dock_log, self.dock_jobs):
                 dock.hide()
         elif not self._restoring_workspace:
-            if previous == 2 and self._modeling_state is not None:
+            if previous in FULL_WIDTH_STAGES and self._modeling_state is not None:
                 self.restoreState(self._modeling_state, LAYOUT_VERSION)
             self._workspace_mode = index
             current = self.docking_panel.current_step
@@ -248,7 +250,7 @@ class MainWindow(QMainWindow):
     def _restore_workspace_state(self, prefix: str) -> None:
         if int(self.settings.value(f"{prefix}/workspaceVersion", 0)) != LAYOUT_VERSION:
             return
-        index = max(0, min(2, int(self.settings.value(f"{prefix}/workspace", 0))))
+        index = max(0, min(len(STAGES) - 1, int(self.settings.value(f"{prefix}/workspace", 0))))
         self._restoring_workspace = True
         try:
             self._modeling_state = self.settings.value(f"{prefix}/modelingState")
@@ -269,6 +271,11 @@ class MainWindow(QMainWindow):
         self.layouts.reset()
         self._modeling_state = None
         self.workspace.splitter.setSizes([550, 850])
+
+    def _show_pose_in_interactions(self, outcome, pose_index: int) -> None:
+        """A pose chosen in PoseLab is shown on the Interactions screen."""
+        self.workspace.select(2)
+        self.results_panel.select_pose(outcome, pose_index)
 
     def _clear_pose(self) -> None:
         if self._pose_object:
@@ -316,6 +323,7 @@ class MainWindow(QMainWindow):
         self.properties = PropertiesPanel()
         self.docking_panel = DockingPanel(self.controller)
         self.results_panel = ResultsPanel(self.controller)
+        self.poselab_panel = PoseLabPanel(self.controller)
         self.report_panel = ReportPanel(self.controller)
         self.log_panel = LogPanel()
         self.jobs_panel = JobsPanel(self.job_runner)
@@ -328,7 +336,8 @@ class MainWindow(QMainWindow):
         # Keep diagnostic controls readable when this dock is first opened.
         self.dock_health.setMinimumWidth(360)
         self.dock_properties = self._add_dock(self.properties, "Properties", "dockProperties", right)
-        self.workspace.set_results(self.results_panel)
+        self.workspace.set_side_panel(2, self.results_panel)
+        self.workspace.set_side_panel(3, self.poselab_panel)
         self.dock_report = self._add_dock(self.report_panel, "Preparation Report", "dockReport", bottom)
         self.dock_log = self._add_dock(self.log_panel, "Log", "dockLog", bottom)
         self.dock_jobs = self._add_dock(self.jobs_panel, "Jobs", "dockJobs", bottom)
@@ -411,6 +420,7 @@ class MainWindow(QMainWindow):
               tip="Importing several ligands already docks them as a batch")
         # Analyse
         a.add("analyse.results", "Docking &Results", slot=lambda: self.workspace.select(2))
+        a.add("analyse.poselab", "&PoseLab", slot=lambda: self.workspace.select(3))
         a.add("analyse.descriptors", "Ligand &Descriptors / Drug-likeness…", slot=self._show_descriptors)
         a.add("analyse.similarity", "&Similarity && Clustering…", slot=self._show_similarity,
               tip="Tanimoto/Morgan fingerprint similarity and clustering of the prepared ligands")
@@ -641,7 +651,13 @@ class MainWindow(QMainWindow):
         self.results_panel.pose_cleared.connect(self._clear_pose)
         self.results_panel.review_bar.settings_changed.connect(self._apply_pose_review)
         self.results_panel.review_bar.fit_requested.connect(self._fit_pose_review)
-        self.results_panel.pharmacophore_panel.display_requested.connect(self._show_pharmacophore)
+        self.poselab_panel.pharmacophore_panel.display_requested.connect(self._show_pharmacophore)
+        # PoseLab follows the pose picked on the Interactions screen, so the two
+        # screens never disagree about which pose is in the viewer.
+        self.results_panel.pose_selected.connect(self.poselab_panel.set_pose)
+        self.results_panel.pose_cleared.connect(self.poselab_panel.clear_pose)
+        self.results_panel.selection_changed.connect(self.poselab_panel.set_comparison_rows)
+        self.poselab_panel.pose_requested.connect(self._show_pose_in_interactions)
         if self.viewer is not None:
             self.viewer.visibility_changed.connect(self._review_visibility_changed)
             self.viewer.pose_reference_requested.connect(self._use_as_reference)
@@ -1488,8 +1504,7 @@ class MainWindow(QMainWindow):
                                     "then select a pose in the Results panel.")
             return
         self.workspace.select(2)
-        self.results_panel.analysis_tabs.setCurrentWidget(self.results_panel.interaction_tabs)
-        self.results_panel.interaction_tabs.setCurrentWidget(self.results_panel.interactions_panel)
+        self.results_panel.analysis_tabs.setCurrentWidget(self.results_panel.interactions_panel)
         self.results_panel.interactions_panel._analyse()
 
     def _show_occupancy(self) -> None:

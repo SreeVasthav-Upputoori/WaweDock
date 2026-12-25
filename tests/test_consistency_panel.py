@@ -13,7 +13,7 @@ from mds.gui.controller import Controller
 from mds.gui.panels.results_panel import ResultsPanel
 from mds.jobs import JobRunner
 from mds.project import Project
-from conftest import wait_until
+from conftest import review_screens, wait_until
 
 
 def _outcomes():
@@ -46,7 +46,7 @@ def panel(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(controller, "contacts_for", lambda *_args: [], raising=False)
     monkeypatch.setattr(controller, "_require_chemistry", lambda: True)
     outcomes, mol = _outcomes()
-    widget = ResultsPanel(controller)
+    widget = review_screens(controller)
     controller.outcomes = outcomes
     widget.show_outcomes(outcomes)
     widget._reference_mol = mol
@@ -58,8 +58,8 @@ def _with_crystal_reference(panel):
     """Offer the embedded molecule as the co-crystal reference, as a prepared receptor would."""
     panel.c.reference = panel._reference_mol
     panel.c.reference_name = "LIG"
-    panel.consistency_panel.refresh_references()
-    return panel.consistency_panel
+    panel.poselab.consistency_panel.refresh_references()
+    return panel.poselab.consistency_panel
 
 
 def _compare(tab, timeout=60):
@@ -69,7 +69,7 @@ def _compare(tab, timeout=60):
 
 
 def test_without_a_reference_the_panel_says_so_and_cannot_compare(panel):
-    tab = panel.consistency_panel
+    tab = panel.poselab.consistency_panel
     assert tab.reference.count() == 0
     assert not tab.compare_btn.isEnabled()
     assert "co-crystal ligand" in tab.status.text()
@@ -84,7 +84,7 @@ def test_crystal_ligand_is_offered_once_a_receptor_provides_one(panel):
 
 
 def test_any_selected_pose_can_become_the_reference(panel):
-    tab = panel.consistency_panel
+    tab = panel.poselab.consistency_panel
     tab.set_pose(panel.c.outcomes[0], 0)
     assert tab.use_pose_btn.isEnabled()
     tab.use_pose_btn.click()
@@ -94,7 +94,7 @@ def test_any_selected_pose_can_become_the_reference(panel):
 
 
 def test_the_reference_pose_is_not_compared_against_itself(panel):
-    tab = panel.consistency_panel
+    tab = panel.poselab.consistency_panel
     tab.set_pose(panel.c.outcomes[0], 0)
     tab.use_pose_btn.click()
     _compare(tab)
@@ -138,7 +138,7 @@ def test_selecting_a_row_shows_that_pose_and_its_detail(panel):
 def test_new_results_clear_the_comparison(panel):
     tab = _compare(_with_crystal_reference(panel))
     outcomes, _mol = _outcomes()
-    panel.show_outcomes(outcomes)
+    panel.c.docking_finished.emit(outcomes)
     assert tab.table.rowCount() == 0
     assert not tab.export_btn.isEnabled()
     assert tab.detail.toPlainText() == ""

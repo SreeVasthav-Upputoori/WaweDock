@@ -14,7 +14,7 @@ from mds.gui.controller import Controller
 from mds.gui.panels.results_panel import ResultsPanel
 from mds.jobs import JobRunner
 from mds.project import Project
-from conftest import wait_until
+from conftest import review_screens, wait_until
 
 
 def _phenol_outcomes():
@@ -61,7 +61,7 @@ def panel(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(controller, "contacts_for", lambda *_args: [])
     monkeypatch.setattr(controller, "_require_chemistry", lambda: True)
     outcomes, mol = _phenol_outcomes()
-    widget = ResultsPanel(controller)
+    widget = review_screens(controller)
     controller.outcomes = outcomes
     widget.show_outcomes(outcomes)
     widget._mol = mol
@@ -71,7 +71,7 @@ def panel(qapp, tmp_path, monkeypatch):
 
 def _derive_through_panel(panel, monkeypatch):
     """Press Derive with the ProLIF step stubbed, and hand back the interaction result."""
-    tab = panel.pharmacophore_panel
+    tab = panel.poselab.pharmacophore_panel
     requested = []
     monkeypatch.setattr(panel.c, "analyze_interactions",
                         lambda outcome, index: requested.append((outcome, index)))
@@ -97,7 +97,7 @@ def test_derive_builds_features_from_the_selected_pose(panel, monkeypatch):
 
 def test_interaction_results_for_other_poses_are_ignored(panel, monkeypatch):
     """A ProLIF result the user requested from the Interactions tab must not become a pharmacophore."""
-    tab = panel.pharmacophore_panel
+    tab = panel.poselab.pharmacophore_panel
     other = panel.c.outcomes[1]
     panel.c.interactions_ready.emit(other, 0, _interaction_result(panel._mol))
     assert tab._pharmacophore is None and tab.features.rowCount() == 0
@@ -147,7 +147,7 @@ def test_new_results_clear_the_pharmacophore(panel, monkeypatch):
     cleared = []
     tab.display_requested.connect(lambda pharmacophore, show: cleared.append((pharmacophore, show)))
     outcomes, _mol = _phenol_outcomes()
-    panel.show_outcomes(outcomes)
+    panel.c.docking_finished.emit(outcomes)
     assert tab._pharmacophore is None
     assert tab.features.rowCount() == 0 and tab.matches.rowCount() == 0
     assert not tab.score_btn.isEnabled() and not tab.export_btn.isEnabled()

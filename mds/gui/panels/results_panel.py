@@ -18,8 +18,6 @@ from mds.core.paths import assets_dir
 from mds.gui.controller import Controller
 from mds.gui.panels.score_chart import ScoreChart
 from mds.gui.panels.pose_review import PoseReviewBar
-from mds.gui.panels.pharmacophore_panel import PharmacophorePanel
-from mds.gui.panels.consistency_panel import ConsistencyPanel
 from mds.gui.panels.common import CaveatBar, ElidedLabel
 
 COLUMNS = ["Ligand", "Pose", "Score (kcal/mol)", "RMSD lb", "RMSD ub", "RMSD to crystal (Å)", "Conformer"]
@@ -148,6 +146,7 @@ class InteractionsPanel(QWidget):
 class ResultsPanel(QWidget):
     pose_cleared = Signal()
     pose_selected = Signal(object, int)         # LigandOutcome, pose index
+    selection_changed = Signal(list)            # rows of cell text, for PoseLab
     review_focus_changed = Signal(bool)
 
     def __init__(self, controller: Controller, parent: QWidget | None = None) -> None:
@@ -190,37 +189,21 @@ class ResultsPanel(QWidget):
         cl.addWidget(CaveatBar(CAVEAT))
 
         self.interactions_panel = InteractionsPanel(controller)
-        self.pharmacophore_panel = PharmacophorePanel(controller)
-        self.pharmacophore_panel.pose_requested.connect(self.select_pose)
-        self.consistency_panel = ConsistencyPanel(controller)
-        self.consistency_panel.pose_requested.connect(self.select_pose)
-        self.comparison = QTableWidget(0, len(COLUMNS))
-        self.comparison.setHorizontalHeaderLabels(COLUMNS)
-        self.comparison.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.comparison.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.score_chart = ScoreChart()
         self.score_chart.set_outcomes([])
         self.score_chart.pose_selected.connect(self.select_pose)
 
+        # One strip, not three nested ones. Nesting a tab called "Interactions"
+        # inside a category called "Interactions" is what made the old screen
+        # read as the same options twice, so no tab here repeats a category name
+        # and nothing on this screen ranks or scores a pose: that is PoseLab.
         self.analysis_tabs = QTabWidget()
         self.analysis_tabs.setObjectName("analysisCategories")
         self.analysis_tabs.setUsesScrollButtons(False)
         self.analysis_tabs.setElideMode(Qt.TextElideMode.ElideRight)
-        results_tabs = QTabWidget()
-        results_tabs.addTab(self.score_chart, "Scores")
-        interaction_tabs = QTabWidget()
-        interaction_tabs.addTab(contact_box, "Contacts")
-        interaction_tabs.addTab(self.interactions_panel, "Interactions")
-        interaction_tabs.addTab(self.pharmacophore_panel, "Pharmacophore")
-        advanced_tabs = QTabWidget()
-        advanced_tabs.addTab(self.consistency_panel, "Consistency")
-        advanced_tabs.addTab(self.comparison, "Pose comparison")
-        self.results_tabs = results_tabs
-        self.interaction_tabs = interaction_tabs
-        self.advanced_tabs = advanced_tabs
-        self.analysis_tabs.addTab(results_tabs, "Results")
-        self.analysis_tabs.addTab(interaction_tabs, "Interactions")
-        self.analysis_tabs.addTab(advanced_tabs, "Advanced Analysis")
+        self.analysis_tabs.addTab(contact_box, "Contacts")
+        self.analysis_tabs.addTab(self.interactions_panel, "2D Diagram")
+        self.analysis_tabs.addTab(self.score_chart, "Scores")
 
         self.splitter = QSplitter(Qt.Orientation.Vertical)
         self.splitter.addWidget(self.table)
@@ -246,7 +229,7 @@ class ResultsPanel(QWidget):
         self.focus_review = QToolButton()
         self.focus_review.setText("Focus review")
         self.focus_review.setCheckable(True)
-        self.focus_review.setToolTip("Hide analysis tabs while browsing individual poses. "
+        self.focus_review.setToolTip("Hide the contact tabs while browsing individual poses. "
                                      "The viewer and pose list get the available space.")
         self.focus_review.toggled.connect(self._set_review_focus)
         open_btn = QToolButton()
@@ -272,7 +255,7 @@ class ResultsPanel(QWidget):
 
     def _set_review_focus(self, focused: bool) -> None:
         self.analysis_tabs.setVisible(not focused)
-        self.focus_review.setText("Show analysis" if focused else "Focus review")
+        self.focus_review.setText("Show contacts" if focused else "Focus review")
         self.review_focus_changed.emit(focused)
 
     def show_outcomes(self, outcomes: list[LigandOutcome]) -> None:
@@ -280,9 +263,6 @@ class ResultsPanel(QWidget):
         self.table.setSortingEnabled(False)
         self.contacts.setRowCount(0)
         self.interactions_panel.clear_pose()
-        self.pharmacophore_panel.clear()
-        self.consistency_panel.clear()
-        self.comparison.setRowCount(0)
         self.table.setRowCount(0)
         self._rows = []
         self._current_pose = None
@@ -367,10 +347,8 @@ class ResultsPanel(QWidget):
     def _selection_changed(self) -> None:
         rows = [index.row() for index in self.table.selectionModel().selectedRows()
                 if not self.table.isRowHidden(index.row())]
-        self.comparison.setRowCount(len(rows))
-        for target, source in enumerate(rows):
-            for col in range(len(COLUMNS)):
-                self.comparison.setItem(target, col, QTableWidgetItem(self.table.item(source, col).text()))
+        self.selection_changed.emit([[self.table.item(source, col).text()
+                                      for col in range(len(COLUMNS))] for source in rows])
         if not rows:
             self.review_bar.set_position(-1, sum(not self.table.isRowHidden(r) for r in range(self.table.rowCount())))
             self._current_pose = None
@@ -378,8 +356,6 @@ class ResultsPanel(QWidget):
             self.contact_status.setText("Select a pose to preview contacts.")
             self.contacts.setRowCount(0)
             self.interactions_panel.clear_pose()
-            self.pharmacophore_panel.clear_pose()
-            self.consistency_panel.clear_pose()
             self.pose_cleared.emit()
             return
         row = self.table.currentRow()
@@ -395,8 +371,6 @@ class ResultsPanel(QWidget):
         self._current_pose = (outcome, pose_i)
         self._show_contacts(outcome, pose_i)
         self.interactions_panel.set_pose(outcome, pose_i)
-        self.pharmacophore_panel.set_pose(outcome, pose_i)
-        self.consistency_panel.set_pose(outcome, pose_i)
         self.pose_selected.emit(outcome, pose_i)
 
     def _show_contacts(self, outcome:LigandOutcome,pose_i:int) -> None:

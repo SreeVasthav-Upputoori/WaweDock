@@ -1,6 +1,7 @@
 """Results workspace navigation, pose identity, comparison, charts and exports."""
 
 import pytest
+from conftest import review_screens
 from PySide6.QtCore import QItemSelectionModel, QSettings, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDockWidget
@@ -33,7 +34,7 @@ def panel(qapp, tmp_path, monkeypatch):
     controller = Controller(JobRunner())
     controller.set_project(Project.create(tmp_path / 'project'))
     monkeypatch.setattr(controller, 'contacts_for', lambda *_args: [])
-    widget = ResultsPanel(controller)
+    widget = review_screens(controller)
     controller.outcomes = sample_outcomes()
     widget.show_outcomes(controller.outcomes)
     yield widget
@@ -56,7 +57,7 @@ def test_search_and_numeric_sort_keep_actual_pose_identity(panel):
     assert selected_pose(panel) == (panel.c.outcomes[0], 1)
     panel.search.setText('no matches')
     assert selected_pose(panel) is None
-    assert panel.comparison.rowCount() == 0
+    assert panel.poselab.comparison.rowCount() == 0
     panel.search.clear()
     assert selected_pose(panel) is not None
 
@@ -73,9 +74,9 @@ def test_multiple_selected_poses_have_comparable_metrics(panel):
     panel.table.selectRow(0)
     panel.table.selectionModel().select(panel.table.model().index(1, 0),
         QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
-    assert panel.comparison.rowCount() == 2
-    assert {panel.comparison.item(i, 0).text() for i in range(2)} == {'ligand A', 'ligand B'}
-    assert {panel.comparison.item(i, 2).text() for i in range(2)} == {'-9.000', '-7.000'}
+    assert panel.poselab.comparison.rowCount() == 2
+    assert {panel.poselab.comparison.item(i, 0).text() for i in range(2)} == {'ligand A', 'ligand B'}
+    assert {panel.poselab.comparison.item(i, 2).text() for i in range(2)} == {'-9.000', '-7.000'}
 
 
 def test_clicking_score_chart_selects_best_pose_and_clears_filter(panel, qapp):
@@ -166,7 +167,7 @@ def test_workspace_replaces_results_dock_and_restores_setup(qapp, settings):
         assert window.results_panel.isHidden()
         assert not window.dock_selection.isHidden()
         assert not window.dock_docking.isHidden()
-        assert window.workspace.splitter.widget(1) is viewport
+        assert window.workspace.splitter.widget(window.workspace.splitter.count() - 1) is viewport
         window.workspace.select(1)
         assert window.docking_panel.current_step == 3
         window.actions_['analyse.results'].trigger()

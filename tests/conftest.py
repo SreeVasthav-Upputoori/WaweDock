@@ -119,3 +119,24 @@ def wait_until(predicate: Callable[[], bool], timeout: float = 5.0) -> bool:
             return True
         time.sleep(0.01)
     return False
+
+
+def review_screens(controller):
+    """Build the Interactions and PoseLab screens wired as ``MainWindow`` wires them.
+
+    The two screens are separate widgets but one review: PoseLab follows the pose
+    picked in Interactions. Tests that exercise either one need both connected,
+    and this is the single place that mirrors the window's wiring so the tests
+    cannot drift from it.
+    """
+    from mds.gui.panels.poselab_panel import PoseLabPanel
+    from mds.gui.panels.results_panel import ResultsPanel
+
+    results = ResultsPanel(controller)
+    poselab = PoseLabPanel(controller)
+    results.pose_selected.connect(poselab.set_pose)
+    results.pose_cleared.connect(poselab.clear_pose)
+    results.selection_changed.connect(poselab.set_comparison_rows)
+    poselab.pose_requested.connect(results.select_pose)
+    results.poselab = poselab          # test handle; the window keeps them side by side
+    return results

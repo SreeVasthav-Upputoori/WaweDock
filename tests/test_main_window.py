@@ -77,7 +77,9 @@ def test_recent_project_menu_opens_selected_project(window, tmp_path, monkeypatc
 
 def test_default_workspace_prioritises_viewer(window):
     assert window.centralWidget() is window.workspace
-    assert window.workspace.splitter.widget(1) is window.viewport
+    # The side panels are inserted before the viewport, which stays last.
+    splitter = window.workspace.splitter
+    assert splitter.widget(splitter.count() - 1) is window.viewport
     assert window.results_panel.isHidden()
     assert not window.findChildren(QDockWidget, "dockResults")
     assert not window.findChildren(QDockWidget, "dockAppearance")
@@ -98,7 +100,10 @@ def test_workspaces_explain_the_current_stage_and_reduce_results_clutter(window)
     assert "prepare the receptor" in window.workspace.stage_description.text()
     window.workspace.select(2)
     assert window.workspace.stage_title.text() == "3  Review"
-    assert "locked reference" in window.workspace.stage_description.text()
+    assert "contacts it makes" in window.workspace.stage_description.text()
+    assert window.dock_project.isHidden()
+    window.workspace.select(3)
+    assert window.workspace.stage_title.text() == "PoseLab"
     assert window.dock_project.isHidden()
     window.workspace.select(0)
     assert not window.dock_project.isHidden()
@@ -109,7 +114,7 @@ def test_workspace_has_one_clear_navigation_bar(window):
     # is state, not a second row of tabs for the user to choose between.
     bar = window.category_bar
     assert [bar.tabs.tabText(i) for i in range(bar.tabs.count())] == [
-        "Structure", "Ligands", "Docking", "Interactions", "Analysis"
+        "Structure", "Ligands", "Docking", "Interactions", "PoseLab"
     ]
     assert window.workspace.tabs.isHidden()
     assert not window.findChild(type(window.workspace.stage_title), "commandSearch")
@@ -120,17 +125,17 @@ def test_each_category_opens_the_stage_it_belongs_to(window):
     for category in range(window.category_bar.tabs.count()):
         window.category_bar.select(category)
         stages.append(window.workspace.tabs.currentIndex())
-    assert stages == [0, 0, 1, 2, 2]
+    assert stages == [0, 0, 1, 2, 3]
 
 
 def test_choosing_a_category_that_shares_a_stage_does_not_move_the_strip(window):
-    # Interactions and Analysis both review results. Selecting one must not snap
-    # the strip back to the other just because the stage did not change.
-    window.category_bar.select(3)
-    assert window.category_bar.current() == 3
-    window.category_bar.select(4)
-    assert window.category_bar.current() == 4
-    assert window.workspace.tabs.currentIndex() == 2
+    # Structure and Ligands are both the modelling screen, so selecting one must
+    # not snap the strip back to the other just because the stage did not change.
+    window.category_bar.select(0)
+    assert window.category_bar.current() == 0
+    window.category_bar.select(1)
+    assert window.category_bar.current() == 1
+    assert window.workspace.tabs.currentIndex() == 0
 
 
 def test_molecular_fullscreen_restores_panels_and_maximised_window(window):
