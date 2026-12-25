@@ -15,8 +15,9 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-                               QSizePolicy, QTabBar, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QDockWidget, QFrame, QHBoxLayout, QLabel,
+                               QPushButton, QScrollArea, QSizePolicy, QTabBar, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from mds.core.paths import assets_dir
 
@@ -131,6 +132,76 @@ class BrandHeader(QFrame):
 
     def set_project(self, name: str) -> None:
         self.project.setText(name or "No project")
+
+
+class DockTitleBar(QWidget):
+    """The title row of a dock panel, drawn here rather than by the platform.
+
+    A floating ``QDockWidget`` on Windows is given the platform's own title bar,
+    and no stylesheet rule reaches it. That was established by setting the bar
+    magenta and watching it stay grey, so the faint grey-on-grey close control a
+    floating panel carried was Windows' own and could not be restyled. On a
+    panel floating over the workspace it was almost invisible, which made the
+    panel look stuck there.
+
+    Owning the row fixes that, and it also makes a panel look the same whether
+    it is docked or floating.
+
+    Mouse presses on the empty part of the row are deliberately left unhandled,
+    so they travel on to the ``QDockWidget`` and dragging a panel by its title
+    keeps working, re-docking included.
+    """
+
+    def __init__(self, dock) -> None:
+        super().__init__(dock)
+        self.setObjectName("dockTitleBar")
+        self.dock = dock
+        self.label = QLabel(dock.windowTitle())
+        self.label.setObjectName("dockTitleText")
+        self.float_button = self._button("undock", self._toggle_floating)
+        self.close_button = self._button("close", dock.close)
+        self.close_button.setObjectName("dockTitleClose")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 4, 5, 4)
+        row.setSpacing(2)
+        row.addWidget(self.label, 1, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(self.float_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        dock.windowTitleChanged.connect(self.label.setText)
+        dock.topLevelChanged.connect(lambda _on: self.refresh())
+        dock.featuresChanged.connect(lambda _f: self.refresh())
+        self.refresh()
+
+    def _button(self, icon: str, slot) -> QToolButton:
+        button = QToolButton(self)
+        button.setObjectName("dockTitleButton")
+        button.setAutoRaise(True)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setIconSize(QSize(12, 12))
+        button.setProperty("dockIcon", icon)
+        button.clicked.connect(slot)
+        return button
+
+    def _toggle_floating(self) -> None:
+        self.dock.setFloating(not self.dock.isFloating())
+
+    def refresh(self) -> None:
+        """Match the buttons to what the panel currently allows and is doing."""
+        from mds.gui.icons import line_icon
+        from mds.gui.theme import Theme, tokens_for
+
+        app = QApplication.instance()
+        theme = Theme(app.property("wawedockTheme") or Theme.LIGHT.value) if app else Theme.LIGHT
+        colour = tokens_for(theme).ink_2
+        features = self.dock.features()
+        self.close_button.setVisible(bool(features & QDockWidget.DockWidgetFeature.DockWidgetClosable))
+        self.float_button.setVisible(bool(features & QDockWidget.DockWidgetFeature.DockWidgetFloatable))
+        floating = self.dock.isFloating()
+        self.float_button.setToolTip("Dock this panel" if floating else "Float this panel")
+        self.close_button.setToolTip("Close this panel (reopen from View > Panels)")
+        for button in (self.float_button, self.close_button):
+            button.setIcon(line_icon(str(button.property("dockIcon")), colour, 12))
+        self.label.setText(self.dock.windowTitle())
 
 
 class CategoryBar(QFrame):

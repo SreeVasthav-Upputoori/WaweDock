@@ -183,12 +183,23 @@ QMainWindow::separator:horizontal {{
     height: 5px; border-top: 1px solid {t.rule}; border-bottom: 1px solid {t.rule};
 }}
 QMainWindow::separator:hover {{ background: {t.brand_tint}; }}
-QDockWidget {{ titlebar-close-icon: none; titlebar-normal-icon: none; }}
-QDockWidget::title {{
+/* Every dock gets its own title row (brand.DockTitleBar), so Qt's built-in one
+   is never shown and the rules that would have styled it are not here. They
+   could not have worked anyway: a floating dock is handed to the platform, and
+   nothing in a stylesheet reaches its title bar. */
+#dockTitleBar {{
     background: {t.surface};
     border-top: 1px solid {t.rule}; border-bottom: 1px solid {t.rule};
-    padding: 7px 10px; font-size: {small}pt; font-weight: 600; color: {t.ink_2};
 }}
+#dockTitleText {{ font-size: {small}pt; font-weight: 600; color: {t.ink_2}; }}
+QToolButton#dockTitleButton {{
+    background: transparent; border: 1px solid transparent; border-radius: 4px;
+    padding: 3px;
+}}
+QToolButton#dockTitleButton:hover {{ background: {t.brand_tint}; border-color: {t.brand}; }}
+QToolButton#dockTitleButton:pressed {{ background: {t.brand}; }}
+QToolButton#dockTitleClose:hover {{ background: {t.bad}; border-color: {t.bad}; }}
+QToolButton#dockTitleClose:pressed {{ background: {t.bad}; }}
 QDockWidget > QWidget {{ background: {t.paper}; }}
 
 /* ---------- the stage band over the viewer ---------- */
@@ -398,5 +409,8 @@ def apply_theme(app: QApplication, theme: Theme) -> None:
     # The wheel must not edit a value the user is only scrolling past. This is
     # application-wide and installed once, so it covers every panel.
     install_wheel_guard(app)
+    # Recorded so widgets that draw their own icons, such as the dock title
+    # bars, can pick the right colour without being handed the theme.
+    app.setProperty("wawedockTheme", theme.value)
     base = app.font().pointSizeF()
     app.setStyleSheet(stylesheet(t, base if base > 0 else 9.0))

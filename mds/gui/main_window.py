@@ -35,7 +35,7 @@ from mds.core.paths import assets_dir
 from mds.core.startup import default_log_dir
 from mds.gui.actions import ActionRegistry
 from mds.gui import clipboard
-from mds.gui.brand import BrandHeader, CategoryBar
+from mds.gui.brand import BrandHeader, CategoryBar, DockTitleBar
 from mds.gui.icons import line_icon
 from mds.gui.controller import Controller
 from mds.gui.layouts import LAYOUT_VERSION, LayoutManager
@@ -302,6 +302,10 @@ class MainWindow(QMainWindow):
         dock.setObjectName(name)
         dock.setWidget(widget)
         self.addDockWidget(area, dock)
+        # Our own title row. A floating dock is handed to the platform, whose
+        # title bar no stylesheet reaches, so its close control was drawn in the
+        # platform's grey-on-grey and was all but invisible over the workspace.
+        dock.setTitleBarWidget(DockTitleBar(dock))
         return dock
 
     def _build_docks(self) -> None:

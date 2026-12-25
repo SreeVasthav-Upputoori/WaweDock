@@ -313,11 +313,11 @@ def build_window(folder: Path):
     ``docs/demo/run/project`` so that a later re-cut can reopen it.
     """
     from mds.gui.main_window import MainWindow
-    from mds.gui.theme import apply_theme
 
     app = QApplication.instance() or QApplication([])
     settings = QSettings(str(folder / "settings.ini"), QSettings.Format.IniFormat)
-    apply_theme(app, settings)
+    # MainWindow applies the stored theme itself; apply_theme takes a Theme,
+    # not a settings object, and passing one here only looked like it worked.
     window = MainWindow(settings, use_viewer=True, restore_session=False)
     screen = app.primaryScreen().availableGeometry()
     if LOGICAL_WIDTH > screen.width() or LOGICAL_HEIGHT > screen.height():

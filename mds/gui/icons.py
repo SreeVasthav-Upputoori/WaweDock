@@ -12,6 +12,8 @@ a play triangle has to be solid to read as a play triangle.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
@@ -37,13 +39,18 @@ _PATHS: dict[str, tuple[str, bool]] = {
     # thinner than the rest of the interface and sits off-centre in a round
     # badge, which against a saturated fill reads as grey and smudged.
     "tick": ("M3.6 8.4 6.6 11.4 12.4 5", False),
+    # Dock title bar controls. Qt's own are the platform's, and with the icons
+    # turned off entirely the buttons were drawn as empty ghosts: present, and
+    # clickable, but all but invisible against the title bar.
+    "close": ("M4.2 4.2 11.8 11.8M11.8 4.2 4.2 11.8", False),
+    "undock": ("M3.2 6.4h6.4v6.4H3.2zM6.4 6.4V3.2h6.4v6.4h-3.2", False),
     "redo": ("M10.6 3l3 3-3 3M13.6 6H6a3.5 3.5 0 0 0 0 7h4", False),
 }
 
 
 #: Strokes heavier than the 1.5 unit default, for icons that have to hold their
 #: own against a filled background rather than sit on the page.
-_WEIGHTS = {"tick": 2.2}
+_WEIGHTS = {"tick": 2.2, "close": 1.7}
 
 
 def _svg(name: str, colour: str) -> str:
@@ -103,6 +110,32 @@ def glyph(name: str, colour: str, size: int, ratio: float = 1.0) -> QPixmap:
     pixmap = _render(name, colour, max(1, round(size * ratio)))
     pixmap.setDevicePixelRatio(ratio)
     return pixmap
+
+
+#: Ratios baked into a stylesheet image, so it stays sharp on a scaled display.
+_IMAGE_RATIO = 3
+
+
+def icon_image(name: str, colour: str) -> str:
+    """Write an icon once and return the path a stylesheet can point at.
+
+    Qt Style Sheets cannot draw a shape: properties such as
+    ``titlebar-close-icon`` take an image and nothing else. The icons therefore
+    live on disk beside the rest of the application's cache, one file per name
+    and colour, rewritten only when missing.
+    """
+    from PySide6.QtCore import QStandardPaths
+
+    root = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+    folder = Path(root or ".") / "icons"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{name}-{colour.lstrip('#').lower()}.png"
+    if not path.is_file():
+        pixmap = _render(name, colour, 16 * _IMAGE_RATIO)
+        pixmap.setDevicePixelRatio(_IMAGE_RATIO)
+        if not pixmap.save(str(path)):
+            return ""
+    return path.as_posix()
 
 
 def names() -> tuple[str, ...]:

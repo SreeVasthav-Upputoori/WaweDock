@@ -229,3 +229,82 @@ def test_a_step_badge_shows_a_tick_or_its_number_but_never_both(qapp, tmp_path):
     assert badge.text() == "" and not badge.pixmap().isNull()
     DockingPanel._set_badge(None, badge, False, 1)
     assert badge.text() == "1" and badge.pixmap().isNull()
+
+
+def test_a_floating_panel_has_a_close_control_we_drew(window):
+    """Qt hands a floating dock to the platform, whose title bar ignores the
+    stylesheet entirely.
+
+    That was established by styling the title bar magenta and watching it stay
+    grey. The close control a floating panel carried was therefore Windows' own
+    grey-on-grey, nearly invisible over the workspace, and no rule here could
+    change it. Every dock now owns its title row instead.
+    """
+    from mds.gui.brand import DockTitleBar
+
+    dock = window.dock_health
+    bar = dock.titleBarWidget()
+    assert isinstance(bar, DockTitleBar)
+    assert bar.label.text() == dock.windowTitle()
+
+    dock.show()
+    dock.setFloating(True)
+    assert bar.close_button.isVisibleTo(bar)
+    assert bar.float_button.isVisibleTo(bar)
+    # The tooltip has to tell the user how to get the panel back.
+    assert "View" in bar.close_button.toolTip()
+    assert bar.float_button.toolTip() == "Dock this panel"
+    dock.setFloating(False)
+    bar.refresh()
+    assert bar.float_button.toolTip() == "Float this panel"
+
+
+def test_the_close_control_closes_and_the_menu_brings_it_back(window):
+    """Closing a panel must not be a one-way door.
+
+    ``isVisible`` is False throughout here because the test window is never
+    shown, so the explicit hidden state is what is checked.
+    """
+    dock = window.dock_health
+    dock.show()
+    assert not dock.isHidden()
+    dock.titleBarWidget().close_button.click()
+    assert dock.isHidden()
+    dock.toggleViewAction().trigger()
+    assert not dock.isHidden()
+
+
+def test_the_title_row_leaves_presses_for_the_dock_to_drag(window):
+    """A custom title bar must not swallow the drag that moves the panel.
+
+    Nothing in the row handles a mouse press, so it travels on to the
+    QDockWidget, which is what undocks a panel and lets it be dropped back.
+    """
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    window.show()
+    dock = window.dock_project
+    dock.show()
+    dock.setFloating(False)
+    bar = dock.titleBarWidget()
+    qapp = QApplication.instance()
+    qapp.processEvents()
+
+    start = QPoint(max(bar.width() // 2, 8), max(bar.height() // 2, 4))
+
+    def press(kind, offset, buttons):
+        point = start + offset
+        qapp.sendEvent(bar, QMouseEvent(kind, QPointF(point), QPointF(bar.mapToGlobal(point)),
+                                        Qt.MouseButton.LeftButton, buttons,
+                                        Qt.KeyboardModifier.NoModifier))
+
+    press(QEvent.Type.MouseButtonPress, QPoint(0, 0), Qt.MouseButton.LeftButton)
+    for step in (30, 90, 160):
+        press(QEvent.Type.MouseMove, QPoint(step, step), Qt.MouseButton.LeftButton)
+        qapp.processEvents()
+    press(QEvent.Type.MouseButtonRelease, QPoint(160, 160), Qt.MouseButton.NoButton)
+    qapp.processEvents()
+
+    assert dock.isFloating(), "dragging the title row no longer undocks the panel"
+    dock.setFloating(False)
