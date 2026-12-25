@@ -70,9 +70,20 @@ def _compare(tab, timeout=60):
 
 def test_without_a_reference_the_panel_says_so_and_cannot_compare(panel):
     tab = panel.poselab.consistency_panel
+    # The window announces results with this signal, and the panel listens for it.
+    panel.c.docking_finished.emit(panel.c.outcomes)
     assert tab.reference.count() == 0
     assert not tab.compare_btn.isEnabled()
     assert "co-crystal ligand" in tab.status.text()
+
+
+def test_with_nothing_loaded_the_panel_asks_for_poses_before_a_reference(panel):
+    """Both can be missing at once; the screen names the one that comes first."""
+    tab = panel.poselab.consistency_panel
+    panel.c.outcomes = []
+    tab.refresh_references()
+    assert "No docked poses yet" in tab.status.text()
+    assert "Poses from files" in tab.status.text(), "it has to say what the other route is"
 
 
 def test_crystal_ligand_is_offered_once_a_receptor_provides_one(panel):

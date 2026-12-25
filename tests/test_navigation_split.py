@@ -80,7 +80,7 @@ def test_interactions_screen_offers_inspection_only(window):
 def test_poselab_owns_the_ranking_tools(window):
     tabs = window.poselab_panel.tabs
     labels = [tabs.tabText(i) for i in range(tabs.count())]
-    assert labels == ["Pose consistency", "Pharmacophore", "Selected poses"]
+    assert labels == ["Analyse", "Pharmacophore", "Selected poses"]
     assert window.poselab_panel.consistency_panel is not None
 
 

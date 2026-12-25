@@ -205,6 +205,7 @@ QDockWidget > QWidget {{ background: {t.paper}; }}
 /* ---------- the stage band over the viewer ---------- */
 #workspaceStageHeader {{ background: {t.surface}; border-bottom: 1px solid {t.rule}; }}
 #workspaceStageHeader QLabel {{ background: transparent; }}
+#poseLabHeadline {{ font-weight: 700; color: {t.brand_deep}; }}
 
 /* ---------- accordion tool groups ---------- */
 QPushButton#toolGroup {{

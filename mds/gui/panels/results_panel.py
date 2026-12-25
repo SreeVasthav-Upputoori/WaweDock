@@ -6,13 +6,14 @@ import html
 from pathlib import Path
 
 from PySide6.QtCore import QItemSelectionModel, QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QMenu, QPushButton, QSplitter, QStackedWidget, QTableWidget,
-                               QTableWidgetItem, QTabWidget, QTextEdit, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QHBoxLayout, QHeaderView,
+                               QLabel, QLineEdit, QMenu, QPushButton, QSplitter, QStackedWidget,
+                               QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from mds.chem.contacts import CAVEAT
 from mds.chem.interactions import CAVEAT as INTERACTION_CAVEAT
-from mds.chem.interactions import InteractionResult
+from mds.chem.interactions import INTERACTION_COLORS, InteractionResult
 from mds.chem.workflow import LigandOutcome, SCORE_DISCLAIMER
 from mds.core.paths import assets_dir
 from mds.gui.controller import Controller
@@ -34,19 +35,96 @@ class _NumItem(QTableWidgetItem):
         return self._v < getattr(other, "_v", float("inf"))
 
 
+class InteractionTypeBar(QWidget):
+    """A legend that is also the control: one chip per kind of interaction found.
+
+    A legend you can only read forces the eye to pick one colour out of a
+    tangle of sticks. These are checkable, so a kind can be taken off the view
+    and the picture simplified down to the claim being examined.
+    """
+
+    changed = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._row = QHBoxLayout(self)
+        self._row.setContentsMargins(0, 0, 0, 0)
+        self._row.setSpacing(4)
+        self._row.addStretch(1)
+        self._boxes: dict[str, QCheckBox] = {}
+
+    def set_kinds(self, kinds: list[tuple[str, str]]) -> None:
+        """Show one chip per (interaction name, human label), keeping what was switched off."""
+        hidden = {name for name, box in self._boxes.items() if not box.isChecked()}
+        for box in self._boxes.values():
+            self._row.removeWidget(box)
+            box.deleteLater()
+        self._boxes = {}
+        for name, label in kinds:
+            box = QCheckBox(label)
+            box.setChecked(name not in hidden)
+            colour = INTERACTION_COLORS.get(name, "#9E9E9E")
+            box.setStyleSheet(f"QCheckBox {{ color: {colour}; }}")
+            box.setToolTip(f"Show or hide {label.lower()} in the 3D view.")
+            box.toggled.connect(lambda _on: self.changed.emit())
+            self._row.insertWidget(self._row.count() - 1, box)
+            self._boxes[name] = box
+
+    def enabled_kinds(self) -> set[str]:
+        return {name for name, box in self._boxes.items() if box.isChecked()}
+
+    def clear(self) -> None:
+        self.set_kinds([])
+
+
 class InteractionsPanel(QWidget):
-    """ProLIF-classified interactions for the selected pose: table + 2D network diagram."""
+    """What one pose touches: the classified contacts, in 3D and as a 2D diagram.
+
+    This panel inspects a single pose and never ranks anything. Scoring poses
+    against a reference binding mode is PoseLab's job, and keeping the two
+    apart is what stops this screen from growing a second set of the same
+    controls.
+    """
+
+    #: contacts to draw (or ``[]`` to clear), and whether to label them
+    display_requested = Signal(list, bool)
+    #: where to write a PNG of the 3D view, and at how many times screen resolution
+    image_requested = Signal(str, int)
 
     def __init__(self, controller: Controller, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.c = controller
         self._current: tuple[LigandOutcome, int] | None = None
+        self._contacts: list = []
 
         self.analyse_btn = QPushButton("Analyse Interactions (ProLIF)")
         self.analyse_btn.setToolTip("Classifies contacts as hydrogen bonds, hydrophobic contacts, "
                                     "pi-stacking, salt bridges, etc. using distance AND angle rules.")
         self.analyse_btn.clicked.connect(self._analyse)
         self.status = ElidedLabel("Select a pose, then click Analyse.")
+
+        self.show_3d = QCheckBox("Show in 3D")
+        self.show_3d.setChecked(True)
+        self.show_3d.setToolTip("Draw each classified contact in the 3D view as a dashed stick "
+                                "between the two atoms responsible for it.")
+        self.show_3d.toggled.connect(self._refresh_display)
+        self.labels = QCheckBox("Labels")
+        self.labels.setChecked(True)
+        self.labels.setToolTip("Write the interaction type and distance at the middle of each stick.")
+        self.labels.toggled.connect(self._refresh_display)
+
+        self.save_button = QToolButton()
+        self.save_button.setText("Save Image")
+        self.save_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.save_button.setToolTip("Write the 3D view or the 2D diagram to a PNG file.")
+        menu = QMenu(self.save_button)
+        menu.addAction("3D view (2x)", lambda: self._save_view(2))
+        menu.addAction("3D view (4x)", lambda: self._save_view(4))
+        menu.addAction("2D diagram", self._save_diagram)
+        self.save_button.setMenu(menu)
+
+        self.legend = InteractionTypeBar()
+        self.legend.changed.connect(self._refresh_display)
 
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Residue", "Interaction type(s)"])
@@ -71,9 +149,14 @@ class InteractionsPanel(QWidget):
         layout.setContentsMargins(0, 2, 0, 0)
         layout.setSpacing(3)
         bar = QHBoxLayout()
+        bar.setSpacing(4)
         bar.addWidget(self.analyse_btn)
         bar.addWidget(self.status, 1)
+        bar.addWidget(self.show_3d)
+        bar.addWidget(self.labels)
+        bar.addWidget(self.save_button)
         layout.addLayout(bar)
+        layout.addWidget(self.legend)
         layout.addWidget(split, 1)
         layout.addWidget(CaveatBar(INTERACTION_CAVEAT))
 
@@ -82,12 +165,26 @@ class InteractionsPanel(QWidget):
         controller.runner.job_failed.connect(lambda job_id, _tb: self._job_stopped(job_id, "failed"))
         controller.runner.job_cancelled.connect(lambda job_id: self._job_stopped(job_id, "cancelled"))
 
+    # ------------------------------------------------------------------ state
     def clear_pose(self) -> None:
         self._current = None
+        self._contacts = []
         self.table.setRowCount(0)
+        self.legend.clear()
         self.status.setText("Select a pose, then click Analyse.")
         self._diagram_stack.setCurrentWidget(self._placeholder)
         self._placeholder.setText("<i>No diagram yet.</i>")
+        self.display_requested.emit([], False)
+
+    def set_pose(self, outcome: LigandOutcome, pose_index: int) -> None:
+        self._current = (outcome, pose_index)
+        self._contacts = []
+        self.table.setRowCount(0)
+        self.legend.clear()
+        self.display_requested.emit([], False)
+        self._diagram_stack.setCurrentWidget(self._placeholder)
+        self._placeholder.setText("<i>No diagram yet. Click Analyse Interactions.</i>")
+        self.status.setText(f"Ready to analyse {outcome.name} pose #{outcome.poses[pose_index].rank}.")
 
     def _job_stopped(self, job_id: int, status: str) -> None:
         try:
@@ -98,13 +195,6 @@ class InteractionsPanel(QWidget):
             self.analyse_btn.setEnabled(True)
             self.status.setText(f"Interaction analysis {status}. See Log for details; you can retry.")
 
-    def set_pose(self, outcome: LigandOutcome, pose_index: int) -> None:
-        self._current = (outcome, pose_index)
-        self.table.setRowCount(0)
-        self._diagram_stack.setCurrentWidget(self._placeholder)
-        self._placeholder.setText("<i>No diagram yet. Click Analyse Interactions.</i>")
-        self.status.setText(f"Ready to analyse {outcome.name} pose #{outcome.poses[pose_index].rank}.")
-
     def _analyse(self) -> None:
         if self._current is None:
             self.status.setText("Select a pose in the results table first.")
@@ -113,7 +203,7 @@ class InteractionsPanel(QWidget):
 
     def _started(self) -> None:
         self.analyse_btn.setEnabled(False)
-        self.status.setText("Analysing… (building protein model, running ProLIF)")
+        self.status.setText("Analysing\u2026 (building protein model, running ProLIF)")
 
     def _ready(self, outcome: LigandOutcome, pose_index: int, result: InteractionResult) -> None:
         self.analyse_btn.setEnabled(True)
@@ -125,12 +215,53 @@ class InteractionsPanel(QWidget):
         for r, ri in enumerate(result.residues):
             self.table.setItem(r, 0, QTableWidgetItem(ri.residue))
             self.table.setItem(r, 1, QTableWidgetItem(", ".join(ri.interactions)))
+        self._contacts = list(result.contacts)
+        kinds, seen = [], set()
+        for contact in self._contacts:
+            if contact.interaction not in seen:
+                seen.add(contact.interaction)
+                kinds.append((contact.interaction, contact.label))
+        self.legend.set_kinds(sorted(kinds, key=lambda pair: pair[1]))
+        self._refresh_display()
         if result.network_html:
             self._show_diagram(result.network_html)
         else:
             self._placeholder.setText("<i>No 2D diagram available for this pose "
                                       "(no interactions detected, or the diagram could not be built).</i>")
             self._diagram_stack.setCurrentWidget(self._placeholder)
+
+    # ------------------------------------------------------------------ 3D display
+    def visible_contacts(self) -> list:
+        """The contacts the 3D view should be showing, given the legend and the switch."""
+        if not self.show_3d.isChecked():
+            return []
+        enabled = self.legend.enabled_kinds()
+        return [c for c in self._contacts if c.interaction in enabled]
+
+    def _refresh_display(self, *_args) -> None:
+        self.display_requested.emit(self.visible_contacts(), self.labels.isChecked())
+
+    # ------------------------------------------------------------------ images
+    def _save_view(self, scale: int) -> None:
+        path = self._ask_for_png(f"Save the 3D view ({scale}x resolution)", "interactions_3d.png")
+        if path:
+            self.image_requested.emit(path, scale)
+
+    def _save_diagram(self) -> None:
+        if self._diagram is None or self._diagram_stack.currentWidget() is not self._diagram:
+            self.status.setText("There is no 2D diagram to save yet.")
+            return
+        path = self._ask_for_png("Save the 2D diagram", "interactions_2d.png")
+        if not path:
+            return
+        self._diagram.grab().save(path)
+        self.c.message.emit(f"Diagram written to {path}")
+
+    def _ask_for_png(self, title: str, name: str) -> str:
+        project = self.c.ensure_project()
+        default = str(project.root / "exports" / name)
+        path, _ = QFileDialog.getSaveFileName(self, title, default, "PNG image (*.png)")
+        return path
 
     def _show_diagram(self, html_text: str) -> None:
         if self._diagram is None:

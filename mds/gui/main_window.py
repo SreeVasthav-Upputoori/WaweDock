@@ -55,6 +55,10 @@ from mds.gui.theme import Theme, apply_theme, tokens_for
 from mds.gui.viewport import ViewportHost
 from mds.gui.workspaces import (CATEGORY_STAGE, FULL_WIDTH_STAGES, STAGE_CATEGORY, STAGES,
                                 WorkspaceHost)
+
+#: Viewer object name for the pose PoseLab is showing from a file. One name, so
+#: choosing another row replaces it instead of stacking poses in the scene.
+IMPORTED_POSE = "PoseLab pose"
 from mds.jobs import JobRunner
 from mds.jobs.diagnostics import JobSystemSelfTest
 from mds.project import Project
@@ -271,6 +275,29 @@ class MainWindow(QMainWindow):
         self.layouts.reset()
         self._modeling_state = None
         self.workspace.splitter.setSizes([550, 850])
+
+    def _show_imported_pose(self, name: str, molblock: str) -> None:
+        """Show a pose PoseLab read from a file, which belongs to no run in this project."""
+        if self.viewer is None or not molblock:
+            return
+        self.viewer.add_object(IMPORTED_POSE, molblock, "mol", kind="ligand")
+        self.viewer.zoom_to(IMPORTED_POSE)
+        self.status.showMessage(f"Showing {name}", 5000)
+
+    def _show_interactions_3d(self, contacts: list, labelled: bool) -> None:
+        """Draw the classified contacts in the viewer, or clear them when there are none."""
+        if self.viewer is None:
+            return
+        if contacts:
+            self.viewer.show_interactions(contacts, labelled)
+        else:
+            self.viewer.clear_interactions()
+
+    def _save_interaction_image(self, path: str, scale: int) -> None:
+        if self.viewer is None:
+            return
+        self.viewer.export_image(path, scale)
+        self.status.showMessage(f"Image written to {path}", 6000)
 
     def _show_pose_in_interactions(self, outcome, pose_index: int) -> None:
         """A pose chosen in PoseLab is shown on the Interactions screen."""
@@ -652,12 +679,15 @@ class MainWindow(QMainWindow):
         self.results_panel.review_bar.settings_changed.connect(self._apply_pose_review)
         self.results_panel.review_bar.fit_requested.connect(self._fit_pose_review)
         self.poselab_panel.pharmacophore_panel.display_requested.connect(self._show_pharmacophore)
+        self.results_panel.interactions_panel.display_requested.connect(self._show_interactions_3d)
+        self.results_panel.interactions_panel.image_requested.connect(self._save_interaction_image)
         # PoseLab follows the pose picked on the Interactions screen, so the two
         # screens never disagree about which pose is in the viewer.
         self.results_panel.pose_selected.connect(self.poselab_panel.set_pose)
         self.results_panel.pose_cleared.connect(self.poselab_panel.clear_pose)
         self.results_panel.selection_changed.connect(self.poselab_panel.set_comparison_rows)
         self.poselab_panel.pose_requested.connect(self._show_pose_in_interactions)
+        self.poselab_panel.imported_pose_requested.connect(self._show_imported_pose)
         if self.viewer is not None:
             self.viewer.visibility_changed.connect(self._review_visibility_changed)
             self.viewer.pose_reference_requested.connect(self._use_as_reference)

@@ -8,6 +8,8 @@ Calls made before the page reports ``ready`` are queued and replayed in order.
 
 from __future__ import annotations
 
+import math
+
 import base64
 import json
 import logging
@@ -176,6 +178,32 @@ class Mol3DViewer(QWebEngineView):
 
     def clear_pharmacophore(self) -> None:
         self._call("clearPharmacophore")
+
+    def show_interactions(self, contacts, labelled: bool = True) -> None:
+        """Draw one dashed stick per classified interaction, coloured by its kind.
+
+        Contacts whose two ends are not both known are skipped rather than drawn
+        from a guessed position: a line in the wrong place reads as evidence.
+        """
+        from mds.chem.interactions import INTERACTION_COLORS
+
+        drawn = []
+        for contact in contacts:
+            start, end = contact.ligand_xyz, contact.protein_xyz
+            if start is None or end is None:
+                continue
+            distance = math.dist(start, end)
+            drawn.append({
+                "x1": start[0], "y1": start[1], "z1": start[2],
+                "x2": end[0], "y2": end[1], "z2": end[2],
+                "color": INTERACTION_COLORS.get(contact.interaction, "#9E9E9E"),
+                "label": f"{contact.label} {distance:.2f} \u00c5",
+                "radius": 0.05,
+            })
+        self._call("showInteractions", drawn, labelled)
+
+    def clear_interactions(self) -> None:
+        self._call("clearInteractions")
 
     def show_cavity(self, cavities) -> None:
         self._call("showCavity", list(cavities))

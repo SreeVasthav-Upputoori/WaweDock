@@ -23,6 +23,7 @@ const objects = {};          // name -> {model, kind, rep, color, visible, surf}
 let aroundSel = [];          // residue-selection styles in effect
 let boxShapes = [];
 let pharmShapes = [];
+let contactShapes = [];
 let cavityShapes = [];
 let measureMode = "none", picks = [], measureShapes = [], labelsOn = false;
 const CARBON = ["#7fb7e6", "#e8b04a", "#7dd3a0", "#d98aa6", "#b4a3e0", "#e0d27a", "#8fd0d0", "#d99a7a"];
@@ -468,6 +469,31 @@ function showPharmacophore(features, labelled = true) {
   });
   viewer.render();
 }
+// -------- classified interactions, drawn between the two atoms responsible
+// One dashed stick per contact, coloured by the kind of interaction, with the
+// distance written at its midpoint. The ends come from the analysis, so nothing
+// here re-derives chemistry: it only draws what was already decided.
+function showInteractions(contacts, labelled = true) {
+  clearInteractions();
+  contacts.forEach(c => {
+    const a = {x: c.x1, y: c.y1, z: c.z1}, b = {x: c.x2, y: c.y2, z: c.z2};
+    contactShapes.push(viewer.addCylinder({start: a, end: b, radius: c.radius || 0.06,
+                                           color: c.color, dashed: true, fromCap: 1, toCap: 1}));
+    if (labelled && c.label) {
+      contactShapes.push(viewer.addLabel(c.label, {
+        position: {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2},
+        fontSize: 9, fontColor: c.color, backgroundColor: "black",
+        backgroundOpacity: 0.55, inFront: true}));
+    }
+  });
+  viewer.render();
+}
+function clearInteractions() {
+  contactShapes.forEach(s => { try { viewer.removeShape(s); } catch (e) {} try { viewer.removeLabel(s); } catch (e) {} });
+  contactShapes = [];
+  viewer.render();
+}
+
 function clearPharmacophore() {
   pharmShapes.forEach(s => { try { viewer.removeShape(s); } catch (e) {} try { viewer.removeLabel(s); } catch (e) {} });
   pharmShapes = [];

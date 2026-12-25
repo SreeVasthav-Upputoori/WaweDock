@@ -30,6 +30,7 @@ class PoseLabPanel(QWidget):
     """The analysis screen: a reference binding mode in, a ranked verdict table out."""
 
     pose_requested = Signal(object, int)         # LigandOutcome, pose index
+    imported_pose_requested = Signal(str, str)   # display name, MDL mol block
 
     def __init__(self, controller, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -37,6 +38,7 @@ class PoseLabPanel(QWidget):
 
         self.consistency_panel = ConsistencyPanel(controller)
         self.consistency_panel.pose_requested.connect(self.pose_requested)
+        self.consistency_panel.imported_pose_requested.connect(self.imported_pose_requested)
         self.pharmacophore_panel = PharmacophorePanel(controller)
         self.pharmacophore_panel.pose_requested.connect(self.pose_requested)
         self.comparison = QTableWidget(0, len(COMPARISON_COLUMNS))
@@ -49,7 +51,7 @@ class PoseLabPanel(QWidget):
         self.tabs = QTabWidget()
         self.tabs.setObjectName("poseLabTabs")
         self.tabs.setDocumentMode(True)
-        self.tabs.addTab(self.consistency_panel, "Pose consistency")
+        self.tabs.addTab(self.consistency_panel, "Analyse")
         self.tabs.addTab(self.pharmacophore_panel, "Pharmacophore")
         self.tabs.addTab(self.comparison, "Selected poses")
 

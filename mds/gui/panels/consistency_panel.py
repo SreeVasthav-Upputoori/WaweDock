@@ -14,6 +14,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame
 from mds.chem.pose_consistency import (CAVEAT, CONSERVED, DIFFERENT, FLIPPED, METHOD_WEIGHTS,
                                        OUTLIER, PARTIAL, VERDICT_THRESHOLDS, ConsistencyOptions,
                                        rows)
+from mds.chem.pose_import import CAVEAT as IMPORT_CAVEAT
+from mds.chem.pose_import import (SUPPORTED_SUFFIXES, ImportedPoses, PoseImportError, read_poses,
+                                  read_reference, scores_comparable)
 from mds.gui.panels.common import CaveatBar
 
 COLUMNS = [
@@ -76,15 +79,37 @@ class ConsistencyPanel(QWidget):
     """
 
     pose_requested = Signal(object, int)         # LigandOutcome, pose index
+    #: an imported pose to show in the viewer: display name and MDL mol block
+    imported_pose_requested = Signal(str, str)
 
     def __init__(self, controller, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.c = controller
         self._current: tuple[object, int] | None = None
         self._pose_reference: tuple[object, int] | None = None
-        self._rows: list[tuple[object, int]] = []
+        self._rows: list = []                    # (outcome, index) or ImportedPose
         self._results: list = []
         self._awaiting = False
+        self._imported: ImportedPoses | None = None
+        self._file_reference = None              # (molecule, label) loaded from a file
+
+        # Where the poses come from. PoseLab is worth having to someone who
+        # docked elsewhere, so the run that happens to be open is one source
+        # among two, not the only one.
+        self.source = QComboBox()
+        self.source.addItem("Poses from this run", "run")
+        self.source.addItem("Poses from files", "files")
+        self.source.setToolTip("Measure the poses this project just produced, or poses from "
+                               "files written by another docking program.")
+        self.source.currentIndexChanged.connect(lambda _i: self._source_changed())
+        self.load_poses_btn = QPushButton("Load poses\u2026")
+        self.load_poses_btn.setToolTip("Read docked poses from SDF, MOL or MOL2 files. "
+                                       "Several files can be chosen at once.")
+        self.load_poses_btn.clicked.connect(self._ask_for_poses)
+        self.load_reference_btn = QPushButton("Load reference\u2026")
+        self.load_reference_btn.setToolTip("Read the reference binding mode from a file: "
+                                           "a co-crystal ligand, or a pose you trust.")
+        self.load_reference_btn.clicked.connect(self._ask_for_reference)
 
         self.reference = QComboBox()
         self.reference.setToolTip("The trusted pose every other pose is measured against.")
@@ -119,6 +144,12 @@ class ConsistencyPanel(QWidget):
         self.export_btn.setEnabled(False)
         self.export_btn.clicked.connect(self._export)
 
+        #: The one sentence worth taking away, in plain words, above the table.
+        self.headline = QLabel("")
+        self.headline.setObjectName("poseLabHeadline")
+        self.headline.setTextFormat(Qt.TextFormat.PlainText)
+        self.headline.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
         self.status = QLabel("Choose a reference pose, then compare.")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -145,13 +176,19 @@ class ConsistencyPanel(QWidget):
 
         label = QLabel("Reference:")
         label.setBuddy(self.reference)
+        sources = QHBoxLayout()
+        sources.setSpacing(4)
+        for widget in (self.source, self.load_poses_btn, _separator(),
+                       label, self.reference, self.use_pose_btn, self.load_reference_btn):
+            sources.addWidget(widget)
+        sources.setStretchFactor(self.reference, 1)
+        sources.addStretch(0)
         controls = QHBoxLayout()
         controls.setSpacing(4)
-        for widget in (label, self.reference, self.use_pose_btn, _separator(), self.axes_btn,
-                       self.compare_btn, self.export_btn):
+        for widget in (self.axes_btn, self.compare_btn, self.export_btn):
             controls.addWidget(widget)
-        controls.setStretchFactor(self.reference, 1)
-        controls.addStretch(0)
+        controls.addStretch(1)
+        controls.addWidget(self.headline, 1)
 
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(self.table)
@@ -163,15 +200,20 @@ class ConsistencyPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 2, 0, 0)
         layout.setSpacing(3)
+        layout.addLayout(sources)
         layout.addLayout(controls)
         layout.addWidget(self.status)
         layout.addWidget(split, 1)
         layout.addWidget(CaveatBar(CAVEAT))
+        self.import_caveat = CaveatBar(IMPORT_CAVEAT)
+        self.import_caveat.setVisible(False)
+        layout.addWidget(self.import_caveat)
 
         controller.consistency_busy.connect(self._busy)
         controller.consistency_ready.connect(self._ready)
         controller.reference_changed.connect(lambda _name: self.refresh_references())
         controller.docking_finished.connect(lambda _outcomes: self.refresh_references())
+        self._source_changed()
         self.refresh_references()
 
     def _axes_changed(self) -> None:
@@ -184,7 +226,7 @@ class ConsistencyPanel(QWidget):
 
     # ------------------------------------------------------------ reference choice
     def refresh_references(self) -> None:
-        """Offer the co-crystal ligand and, once chosen, the pose being used as reference."""
+        """Offer every reference there is: the co-crystal ligand, a trusted docked pose, a file."""
         previous = self.reference.currentData()
         self.reference.blockSignals(True)
         self.reference.clear()
@@ -194,6 +236,8 @@ class ConsistencyPanel(QWidget):
             outcome, index = self._pose_reference
             self.reference.addItem(
                 f"Docked pose: {outcome.name} #{outcome.poses[index].rank}", "pose")
+        if self._file_reference is not None:
+            self.reference.addItem(f"Loaded file: {self._file_reference[1]}", "file")
         if previous is not None:
             position = self.reference.findData(previous)
             if position >= 0:
@@ -204,11 +248,96 @@ class ConsistencyPanel(QWidget):
     def _reference_changed(self) -> None:
         has_reference = self.reference.count() > 0
         self.reference.setEnabled(has_reference)
-        self.compare_btn.setEnabled(has_reference and bool(self.c.outcomes))
-        if not has_reference:
+        self.compare_btn.setEnabled(has_reference and self._have_poses())
+        self._update_hint()
+
+    def _update_hint(self) -> None:
+        """Say the one thing that is missing, newest decision first.
+
+        Both the pose source and the reference can be missing at once. Having
+        each set its own message meant whichever ran last won, and the screen
+        asked for a reference while no poses were loaded.
+        """
+        if not self._have_poses():
             self.status.setText(
-                "No reference pose yet. Prepare a receptor that has a co-crystal ligand, or "
-                "select a docked pose you trust and press “Use selected pose”.")
+                "Load the docked poses to measure, then choose a reference."
+                if self._from_files() else
+                "No docked poses yet. Run a docking calculation, or switch to "
+                "“Poses from files” and load poses from another program.")
+        elif self.reference.count() == 0:
+            self.status.setText(
+                "No reference pose yet. Prepare a receptor that has a co-crystal ligand, "
+                "select a docked pose you trust and press “Use selected pose”, or "
+                "load one from a file.")
+
+    # -------------------------------------------------------------- pose source
+    def _from_files(self) -> bool:
+        return self.source.currentData() == "files"
+
+    def _have_poses(self) -> bool:
+        if self._from_files():
+            return bool(self._imported and self._imported.poses)
+        return bool(self.c.outcomes)
+
+    def _source_changed(self) -> None:
+        self.load_poses_btn.setEnabled(self._from_files())
+        self.import_caveat.setVisible(self._from_files())
+        self.use_pose_btn.setVisible(not self._from_files())
+        self._reference_changed()
+
+    def _ask_for_poses(self) -> None:
+        pattern = " ".join(f"*{suffix}" for suffix in SUPPORTED_SUFFIXES)
+        paths, _filter = QFileDialog.getOpenFileNames(
+            self, "Load docked poses", str(self._start_folder()),
+            f"Docked poses ({pattern})")
+        if paths:
+            self.load_poses([Path(p) for p in paths])
+
+    def load_poses(self, paths: list[Path]) -> bool:
+        """Read docked poses from files. Separate from the dialog that chose them."""
+        try:
+            imported = read_poses([Path(p) for p in paths])
+        except PoseImportError as exc:
+            self.status.setText(str(exc))
+            return False
+        self._imported = imported
+        note = (f"Loaded {len(imported.poses)} pose(s) for {len(imported.compounds)} "
+                f"compound(s) from {len(imported.sources)} file(s).")
+        if imported.skipped:
+            note += " Skipped: " + " ".join(imported.skipped)
+        if not scores_comparable(imported):
+            note += (" The files record scores from more than one program, so those scores "
+                     "are not comparable and are not used to rank anything.")
+        self._reference_changed()
+        # After the hint, so what was just read is what the user reads.
+        self.status.setText(note)
+        return True
+
+    def _ask_for_reference(self) -> None:
+        pattern = " ".join(f"*{suffix}" for suffix in SUPPORTED_SUFFIXES)
+        path, _filter = QFileDialog.getOpenFileName(
+            self, "Load the reference binding mode", str(self._start_folder()),
+            f"Reference pose ({pattern})")
+        if path:
+            self.load_reference(Path(path))
+
+    def load_reference(self, path: Path) -> bool:
+        """Read the reference binding mode from a file and select it."""
+        try:
+            molecule = read_reference(Path(path))
+        except PoseImportError as exc:
+            self.status.setText(str(exc))
+            return False
+        self._file_reference = (molecule, Path(path).stem)
+        self.refresh_references()
+        position = self.reference.findData("file")
+        if position >= 0:
+            self.reference.setCurrentIndex(position)
+        return True
+
+    def _start_folder(self) -> Path:
+        project = getattr(self.c, "project", None)
+        return Path(project.root) if project is not None else Path.home()
 
     def _use_selected_pose(self) -> None:
         if self._current is None:
@@ -226,6 +355,8 @@ class ConsistencyPanel(QWidget):
         if kind == "pose" and self._pose_reference is not None:
             outcome, index = self._pose_reference
             return outcome.mols[index], f"{outcome.name} #{outcome.poses[index].rank}"
+        if kind == "file" and self._file_reference is not None:
+            return self._file_reference
         return None, ""
 
     # -------------------------------------------------------------------- pose state
@@ -243,6 +374,7 @@ class ConsistencyPanel(QWidget):
         self._pose_reference = None
         self._rows, self._results = [], []
         self._awaiting = False
+        self.headline.setText("")
         self.table.setRowCount(0)
         self.detail.clear()
         self.detail.setVisible(False)
@@ -257,16 +389,21 @@ class ConsistencyPanel(QWidget):
             self.status.setText("Choose a reference pose first.")
             return
         poses, self._rows = [], []
-        for outcome in self.c.outcomes:
-            if outcome.status != "ok":
-                continue
-            for index, mol in enumerate(outcome.mols):
-                if (self._pose_reference is not None and self._pose_reference[0] is outcome
-                        and self._pose_reference[1] == index):
-                    continue        # the reference would trivially score 100% against itself
-                poses.append(((outcome.name, outcome.poses[index].rank),
-                              f"{outcome.name} #{outcome.poses[index].rank}", mol))
-                self._rows.append((outcome, index))
+        if self._from_files():
+            for pose in (self._imported.poses if self._imported else []):
+                poses.append((pose.key, pose.label, pose.mol))
+                self._rows.append(pose)
+        else:
+            for outcome in self.c.outcomes:
+                if outcome.status != "ok":
+                    continue
+                for index, mol in enumerate(outcome.mols):
+                    if (self._pose_reference is not None and self._pose_reference[0] is outcome
+                            and self._pose_reference[1] == index):
+                        continue    # the reference would trivially score 100% against itself
+                    poses.append(((outcome.name, outcome.poses[index].rank),
+                                  f"{outcome.name} #{outcome.poses[index].rank}", mol))
+                    self._rows.append((outcome, index))
         if not poses:
             self.status.setText("No other poses to compare against this reference.")
             return
@@ -332,7 +469,25 @@ class ConsistencyPanel(QWidget):
         self.status.setText(f"{len(results)} pose(s) compared with {reference_label}: {summary}. "
                             f"The consensus column orders the list; read the individual axes "
                             f"before drawing a conclusion.")
+        self.headline.setText(self._headline())
         self.export_btn.setEnabled(True)
+
+    def _headline(self) -> str:
+        """The sentence worth taking away: how many compounds, not how many poses.
+
+        A screen is judged a compound at a time. Counting poses would say "40 of
+        400" where the reader wants "9 of 40 compounds", and a compound counts
+        as reproducing the reference if any one of its poses does.
+        """
+        order = {CONSERVED: 2, PARTIAL: 1}
+        best: dict[str, int] = {}
+        for row, result in zip(self._rows, self._results):
+            compound = row.compound if hasattr(row, "compound") else row[0].name
+            best[compound] = max(best.get(compound, 0), order.get(result.verdict, 0))
+        if not best:
+            return ""
+        kept = sum(1 for rank in best.values() if rank > 0)
+        return f"{kept} of {len(best)} compound(s) reproduce the reference binding mode"
 
     def _row_selected(self) -> None:
         selected = self.table.selectionModel().selectedRows()
@@ -342,8 +497,14 @@ class ConsistencyPanel(QWidget):
         if index is None or index >= len(self._results):
             return
         self._show_detail(self._results[index])
-        outcome, pose_index = self._rows[index]
-        self.pose_requested.emit(outcome, pose_index)
+        row = self._rows[index]
+        if isinstance(row, tuple):
+            self.pose_requested.emit(*row)
+            return
+        # An imported pose belongs to no run, so it is handed to the viewer as
+        # coordinates rather than looked up in a results table it is not in.
+        from rdkit import Chem
+        self.imported_pose_requested.emit(row.label, Chem.MolToMolBlock(row.mol))
 
     def _show_detail(self, result) -> None:
         def block(title: str, items) -> str:

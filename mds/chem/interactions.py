@@ -57,6 +57,22 @@ _INTERACTION_LABELS = {
     "EdgeToFace": "Pi-stacking (edge-to-face)", "FaceToFace": "Pi-stacking (face-to-face)",
 }
 
+#: One colour per kind of interaction, used both for the 3D sticks and for the
+#: legend beside them so the two can never disagree. Kinds that mean the same
+#: thing to a reader share a colour; hydrogen bonds keep the green they are
+#: drawn in by convention, and van der Waals contacts are deliberately faint
+#: because they are the weakest claim in the set.
+INTERACTION_COLORS = {
+    "HBDonor": "#128A4E", "HBAcceptor": "#128A4E",
+    "Hydrophobic": "#B07D2B",
+    "PiStacking": "#7B4FB5", "EdgeToFace": "#7B4FB5", "FaceToFace": "#7B4FB5",
+    "PiCation": "#C2185B", "CationPi": "#C2185B",
+    "Cationic": "#064DFF", "Anionic": "#C62828",
+    "XBDonor": "#0097A7", "XBAcceptor": "#0097A7",
+    "MetalDonor": "#5D4037", "MetalAcceptor": "#5D4037",
+    "VdWContact": "#BDBDBD",
+}
+
 
 @dataclass
 class ResidueInteractions:
@@ -66,16 +82,24 @@ class ResidueInteractions:
 
 @dataclass(frozen=True)
 class InteractionContact:
-    """One classified interaction, with the ligand atoms ProLIF held responsible for it.
+    """One classified interaction, with the atoms ProLIF held responsible for it.
 
     ``ligand_atoms`` indexes the pose molecule itself (ProLIF's ``parent_indices``), so a
-    caller can read those atoms' coordinates straight from the pose conformer.
+    caller can read those atoms' coordinates straight from the pose conformer, and
+    ``protein_atoms`` does the same for the receptor.
+
+    ``ligand_xyz`` and ``protein_xyz`` are the two ends of the interaction, each the mean
+    position of the atoms at that end. They are carried here so that drawing the contact in
+    3D needs neither molecule, which keeps the viewer out of the chemistry layer.
     """
 
     residue: str                         # e.g. "ASP25:A"
     interaction: str                     # ProLIF's own name, e.g. "HBDonor"
     label: str                           # human-readable label
     ligand_atoms: tuple[int, ...]        # atom indices into the pose molecule
+    protein_atoms: tuple[int, ...] = ()  # atom indices into the receptor molecule
+    ligand_xyz: tuple[float, float, float] | None = None
+    protein_xyz: tuple[float, float, float] | None = None
 
 
 @dataclass
@@ -203,8 +227,12 @@ def compute_interactions(protein_rdkit: Chem.Mol, pose: Chem.Mol, *, diagram: bo
             by_residue.setdefault(key, [])
             if human not in by_residue[key]:
                 by_residue[key].append(human)
-            contacts.append(InteractionContact(key, data.interaction, human,
-                                               _ligand_atoms(data.metadata)))
+            ligand_atoms = _end_atoms(data.metadata, "ligand")
+            protein_atoms = _end_atoms(data.metadata, "protein")
+            contacts.append(InteractionContact(
+                key, data.interaction, human, ligand_atoms, protein_atoms,
+                _mean_position(pose, ligand_atoms),
+                _mean_position(protein_rdkit, protein_atoms)))
             n += 1
 
     residues = [ResidueInteractions(res, sorted(types)) for res, types in sorted(by_residue.items())]
@@ -219,14 +247,28 @@ def compute_interactions(protein_rdkit: Chem.Mol, pose: Chem.Mol, *, diagram: bo
     return InteractionResult(residues, html, n, contacts)
 
 
-def _ligand_atoms(metadata) -> tuple[int, ...]:
-    """The pose-molecule atom indices behind one interaction, or () when ProLIF omits them.
+def _end_atoms(metadata, end: str) -> tuple[int, ...]:
+    """The atom indices behind one end of an interaction, or () when ProLIF omits them.
 
     ``parent_indices`` maps back to the whole molecule; ``indices`` is residue-local and would be
     wrong for a multi-residue ligand, so it is never used as a substitute.
     """
-    indices = (metadata or {}).get("parent_indices", {}).get("ligand", ())
+    indices = (metadata or {}).get("parent_indices", {}).get(end, ())
     return tuple(int(i) for i in indices)
+
+
+def _mean_position(mol, indices: tuple[int, ...]) -> tuple[float, float, float] | None:
+    """Where one end of an interaction sits: the mean position of its atoms."""
+    if not indices or mol is None or not mol.GetNumConformers():
+        return None
+    conformer = mol.GetConformer()
+    total = [0.0, 0.0, 0.0]
+    for index in indices:
+        point = conformer.GetAtomPosition(int(index))
+        total[0] += point.x
+        total[1] += point.y
+        total[2] += point.z
+    return tuple(value / len(indices) for value in total)
 
 
 def _format_residue(prot_res) -> str:
