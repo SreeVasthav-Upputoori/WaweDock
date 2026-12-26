@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame
                                QHeaderView, QLabel, QMenu, QPushButton, QSplitter, QTableWidget,
                                QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
+from mds.chem.interactions import prolif_available
 from mds.chem.pose_consistency import (CAVEAT, CONSERVED, DIFFERENT, FLIPPED, METHOD_WEIGHTS,
                                        OUTLIER, PARTIAL, VERDICT_THRESHOLDS, ConsistencyOptions,
                                        rows)
@@ -35,8 +36,8 @@ COLUMNS = [
     ("MCS RMSD (Å)", "RMSD over the largest substructure the pose and the reference share, "
                           "so a different ligand can still be compared on the common scaffold."),
     ("MCS", "How much of the reference the shared substructure covers."),
-    ("Interaction Tc", "Tanimoto over the (residue, interaction type) pairs ProLIF classifies, "
-                       "van der Waals contacts excluded. Needs the optional Open Babel backend."),
+    ("Interaction Tc", "Tanimoto over the (residue, interaction type) pairs the interaction "
+                       "backend classifies, van der Waals contacts excluded."),
     ("Features", "Reference pharmacophore features the pose reproduces within tolerance, "
                  "matched only within their own kind."),
     ("Centroid Δ (Å)", "Distance between the two poses' heavy-atom centroids."),
@@ -131,10 +132,12 @@ class ConsistencyPanel(QWidget):
         self.axes_btn.setText("Axes")
         self.axes_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         axes_menu = QMenu(self.axes_btn)
-        self.interactions = QAction("Interaction fingerprint (ProLIF)", axes_menu,
+        backend = "ProLIF" if prolif_available() else "distance-based"
+        self.interactions = QAction(f"Interaction fingerprint ({backend})", axes_menu,
                                     checkable=True, checked=True)
         self.interactions.setToolTip("Classify each pose's contacts and compare the sets. The "
-                                     "slowest axis, and the only one needing Open Babel.")
+                                     "slowest axis. Uses ProLIF where Open Babel is installed "
+                                     "and distances alone otherwise.")
         self.shape = QAction("Shape and volume overlap", axes_menu, checkable=True, checked=True)
         self.features = QAction("Pharmacophore features", axes_menu, checkable=True, checked=True)
         for action in (self.interactions, self.shape, self.features):

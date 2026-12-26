@@ -108,6 +108,11 @@ class InteractionResult:
     network_html: str | None             # standalone HTML page for the 2D diagram, or None
     n_interactions: int
     contacts: list[InteractionContact] = field(default_factory=list)
+    #: Which backend classified these: "prolif" (distance and angle) or
+    #: "distance" (the bundled fallback). Shown, never hidden: the two are not
+    #: the same strength of evidence.
+    backend: str = "prolif"
+    caveat: str = CAVEAT
 
 
 def protein_to_rdkit(pdb_path: Path) -> Chem.Mol:
@@ -245,6 +250,47 @@ def compute_interactions(protein_rdkit: Chem.Mol, pose: Chem.Mol, *, diagram: bo
             log.warning("Could not build the interaction diagram", exc_info=True)
             html = None
     return InteractionResult(residues, html, n, contacts)
+
+
+def prolif_available() -> bool:
+    """Whether the ProLIF backend can run here, which means whether Open Babel is installed."""
+    try:
+        from openbabel import openbabel  # noqa: F401
+    except Exception:  # noqa: BLE001 - any import failure means the backend is absent
+        return False
+    return True
+
+
+def classify(receptor_pdb: Path, pose: "Chem.Mol", *, diagram: bool = True,
+             protein_rdkit=None) -> tuple[object, InteractionResult]:
+    """Classify a pose's contacts with the best backend available on this machine.
+
+    ProLIF, which tests distance *and* angle, is used when Open Babel is
+    installed. The packaged application cannot bundle Open Babel, which is
+    GPL-2.0, so there it falls back to the distance-only classification in
+    :mod:`mds.chem.contacts`. That backend is weaker and says so in the result's
+    caveat; the alternative was for every feature built on classified contacts
+    to be missing from the build most people download.
+
+    Returns the protein model to cache (``None`` for the fallback, which needs
+    none) and the result.
+    """
+    from mds.chem.contacts import DISTANCE_CAVEAT, cached_protein_atoms, classify_contacts
+
+    if prolif_available():
+        protein = protein_rdkit if protein_rdkit is not None else protein_to_rdkit(receptor_pdb)
+        return protein, compute_interactions(protein, pose, diagram=diagram)
+
+    contacts = classify_contacts(pose, cached_protein_atoms(Path(receptor_pdb)))
+    by_residue: dict[str, list[str]] = {}
+    for contact in contacts:
+        labels = by_residue.setdefault(contact.residue, [])
+        if contact.label not in labels:
+            labels.append(contact.label)
+    residues = [ResidueInteractions(residue, sorted(labels))
+                for residue, labels in sorted(by_residue.items())]
+    return None, InteractionResult(residues, None, len(contacts), contacts,
+                                   backend="distance", caveat=DISTANCE_CAVEAT)
 
 
 def _end_atoms(metadata, end: str) -> tuple[int, ...]:

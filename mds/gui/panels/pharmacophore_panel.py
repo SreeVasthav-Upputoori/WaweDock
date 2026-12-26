@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QHBoxL
                                QLabel, QPushButton, QSplitter, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
+from mds.chem.interactions import prolif_available
 from mds.chem.pharmacophore import CAVEAT, Pharmacophore, derive
 from mds.gui.panels.common import CaveatBar, ElidedLabel
 
@@ -28,8 +29,11 @@ class _NumItem(QTableWidgetItem):
 class PharmacophorePanel(QWidget):
     """Turns the selected pose's classified interactions into a reusable 3D query.
 
-    Deriving needs the ProLIF classification, so it depends on the same optional Open Babel
-    backend the Interactions tab does. Matching other poses afterwards does not.
+    Deriving needs classified interactions, so it uses whichever backend the Interactions tab
+    uses: ProLIF where Open Babel is installed, and the bundled distance-based classification
+    otherwise. The distance backend over-reports, so the panel says which one produced the
+    features rather than letting the two look alike. Matching other poses afterwards needs
+    neither backend.
     """
 
     display_requested = Signal(object, bool)     # Pharmacophore | None, show
@@ -45,8 +49,11 @@ class PharmacophorePanel(QWidget):
         self._match_rows: list[tuple[object, int]] = []
 
         self.derive_btn = QPushButton("Derive from selected pose")
-        self.derive_btn.setToolTip("Build a pharmacophore from this pose's classified interactions. "
-                                   "Runs the ProLIF analysis first if it has not been run yet.")
+        self._prolif = prolif_available()
+        self.derive_btn.setToolTip(
+            "Build a pharmacophore from this pose's classified interactions. Runs the "
+            f"{'ProLIF' if self._prolif else 'distance-based'} analysis first if it has not "
+            "been run yet.")
         self.derive_btn.clicked.connect(self._derive)
         self.score_btn = QPushButton("Score all poses")
         self.score_btn.setToolTip("Report how much of this pharmacophore each docked pose reproduces.")
@@ -99,7 +106,8 @@ class PharmacophorePanel(QWidget):
         layout.addLayout(bar)
         layout.addWidget(self.status)
         layout.addWidget(split, 1)
-        layout.addWidget(CaveatBar(CAVEAT))
+        self.caveat = CaveatBar(CAVEAT)
+        layout.addWidget(self.caveat)
 
         controller.interactions_ready.connect(self._interactions_ready)
         controller.pharmacophore_matched.connect(self._matched)
@@ -139,7 +147,8 @@ class PharmacophorePanel(QWidget):
             self.status.setText("Select a pose in the results table first.")
             return
         self._await_interactions = True
-        self.status.setText("Classifying interactions for this pose (ProLIF)…")
+        self.status.setText("Classifying interactions for this pose "
+                            f"({'ProLIF' if self._prolif else 'distance-based'})…")
         # interactions_ready arrives for every analysis; _await_interactions marks ours.
         self.c.analyze_interactions(*self._current)
 
@@ -148,7 +157,9 @@ class PharmacophorePanel(QWidget):
             return
         self._await_interactions = False
         pose = outcome.poses[pose_index]
-        source = f"{outcome.name} pose #{pose.rank} ({pose.score:.2f} kcal/mol, predicted)"
+        backend = "ProLIF" if getattr(result, "backend", "prolif") == "prolif" else "distance-based"
+        source = (f"{outcome.name} pose #{pose.rank} ({pose.score:.2f} kcal/mol, predicted; "
+                  f"{backend} interactions)")
         try:
             pharmacophore = derive(result.contacts, outcome.mols[pose_index], source=source)
         except ValueError as exc:
@@ -156,6 +167,8 @@ class PharmacophorePanel(QWidget):
             return
         self._pharmacophore = pharmacophore
         self._derived_from = (outcome, pose_index)
+        backend_caveat = getattr(result, "caveat", "")
+        self.caveat.setText(f"{CAVEAT} {backend_caveat}".strip())
         self._show_features(pharmacophore)
 
     def _show_features(self, pharmacophore: Pharmacophore) -> None:

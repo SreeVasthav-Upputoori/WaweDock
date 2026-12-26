@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 from mds.chem.ligand import LigandEntry, PreparedLigand, prepare_ligand
-from mds.chem.interactions import InteractionResult, compute_interactions, protein_to_rdkit
+from mds.chem.interactions import InteractionResult, classify, prolif_available
 from mds.chem.receptor import (HeteroResidue, ReceptorOptions, ReceptorResult, inspect_receptor,
                                prepare_receptor)
 from mds.chem.report import PreparationError, Report
@@ -210,22 +210,28 @@ class OccupancyJob(Job):
 
 
 class InteractionJob(Job):
-    """ProLIF interaction fingerprint + 2D diagram for one docked pose.
+    """Classified interactions and a 2D diagram for one docked pose.
 
-    Rebuilding the receptor as an RDKit molecule (Open Babel bond perception) is the slow part
-    of this job (roughly a second for a few thousand atoms); the caller passes a cached result
-    in when analysing several poses of the same receptor so it is only built once.
+    Uses ProLIF, which tests distance and angle, where Open Babel is installed.
+    The packaged application cannot bundle Open Babel, which is GPL-2.0, so
+    there it falls back to the bundled distance-only classification rather than
+    leaving the feature missing. Rebuilding the receptor as an RDKit molecule is
+    the slow part of the ProLIF path (roughly a second for a few thousand
+    atoms); the caller passes a cached result in when analysing several poses of
+    the same receptor so it is only built once. The fallback needs no such
+    model and hands back ``None`` in its place.
     """
 
     def __init__(self, receptor_pdb: Path, pose, *, cached_protein=None) -> None:
         self.receptor_pdb, self.pose, self.cached_protein = Path(receptor_pdb), pose, cached_protein
-        self.name = "Interaction analysis (ProLIF)"
+        self.name = ("Interaction analysis (ProLIF)" if prolif_available()
+                     else "Interaction analysis (distance-based)")
 
     def run(self, ctx: JobContext) -> tuple[object, InteractionResult]:
         ctx.progress(10, "Building protein model")
-        protein = self.cached_protein if self.cached_protein is not None else protein_to_rdkit(self.receptor_pdb)
-        ctx.progress(50, "Running ProLIF fingerprint")
-        result = compute_interactions(protein, self.pose)
+        ctx.progress(50, "Classifying contacts")
+        protein, result = classify(self.receptor_pdb, self.pose,
+                                   protein_rdkit=self.cached_protein)
         ctx.progress(100, "Interaction analysis complete")
         return protein, result
 
@@ -299,17 +305,19 @@ class PoseConsistencyJob(Job):
 
         options, protein, reference_contacts = self.options, self.cached_protein, None
         disabled = ""
+        classified = False
         if options.interactions:
             try:
-                if protein is None:
-                    if self.receptor_pdb is None:
-                        raise PreparationError("No prepared receptor, so interactions could not "
-                                               "be classified.")
-                    ctx.progress(5, "Building protein model")
-                    protein = protein_to_rdkit(self.receptor_pdb)
+                if self.receptor_pdb is None and not (protein is not None
+                                                      and prolif_available()):
+                    raise PreparationError("No prepared receptor, so interactions could not "
+                                           "be classified.")
                 ctx.progress(12, f"Classifying interactions for {self.reference_label}")
-                reference_contacts = compute_interactions(protein, self.reference,
-                                                          diagram=False).contacts
+                built, reference = classify(self.receptor_pdb, self.reference, diagram=False,
+                                            protein_rdkit=protein)
+                protein = built if built is not None else protein
+                reference_contacts = reference.contacts
+                classified = True
             except PreparationError as exc:
                 # Reported against every pose instead of being dropped, so the table can never
                 # look as though the interaction axis simply scored zero.
@@ -323,8 +331,9 @@ class PoseConsistencyJob(Job):
             ctx.progress(15 + 85 * index / max(1, len(self.poses)),
                          f"{label} ({index + 1}/{len(self.poses)})")
             pose_contacts = None
-            if options.interactions and protein is not None:
-                pose_contacts = compute_interactions(protein, mol, diagram=False).contacts
+            if options.interactions and classified:
+                pose_contacts = classify(self.receptor_pdb, mol, diagram=False,
+                                         protein_rdkit=protein)[1].contacts
             outcome = compare(self.reference, mol, label, options=options,
                               reference_contacts=reference_contacts,
                               pose_contacts=pose_contacts)

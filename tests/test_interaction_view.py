@@ -9,6 +9,8 @@ from __future__ import annotations
 import pytest
 from conftest import review_screens
 
+from mds.chem.contacts import DISTANCE_CAVEAT
+from mds.chem.interactions import CAVEAT as INTERACTION_CAVEAT
 from mds.chem.interactions import (INTERACTION_COLORS, InteractionContact, InteractionResult,
                                    ResidueInteractions)
 from mds.gui.controller import Controller
@@ -27,11 +29,12 @@ def _contacts():
     ]
 
 
-def _result():
+def _result(backend: str = "prolif", caveat: str | None = None):
     contacts = _contacts()
     return InteractionResult(
         residues=[ResidueInteractions(c.residue, [c.label]) for c in contacts],
-        network_html=None, n_interactions=len(contacts), contacts=contacts)
+        network_html=None, n_interactions=len(contacts), contacts=contacts,
+        backend=backend, caveat=INTERACTION_CAVEAT if caveat is None else caveat)
 
 
 @pytest.fixture
@@ -52,10 +55,10 @@ class _Outcome:
     poses = [_Pose()]
 
 
-def _deliver(panel):
+def _deliver(panel, result=None):
     outcome = _Outcome()
     panel.set_pose(outcome, 0)
-    panel._ready(outcome, 0, _result())
+    panel._ready(outcome, 0, _result() if result is None else result)
     return outcome
 
 
@@ -115,3 +118,23 @@ def test_the_interaction_colours_cover_every_kind_the_analysis_reports():
 
     missing = set(_INTERACTION_LABELS) - set(INTERACTION_COLORS)
     assert not missing, f"no colour for {sorted(missing)}"
+
+
+def test_a_distance_based_classification_is_never_mistaken_for_a_prolif_one(panel):
+    """The packaged build falls back to distances, and the screen has to say so.
+
+    Without this the two backends look alike, and a user would read an over-reported
+    distance candidate as a pose that passed ProLIF's angle rules.
+    """
+    _deliver(panel, _result(backend="distance", caveat=DISTANCE_CAVEAT))
+
+    assert panel.caveat.text() == DISTANCE_CAVEAT
+    assert "(distance-based)" in panel.status.text()
+    assert "ProLIF" in panel._placeholder.text(), "says why there is no 2D diagram"
+
+
+def test_a_prolif_classification_keeps_the_prolif_caveat(panel):
+    _deliver(panel)
+
+    assert panel.caveat.text() == INTERACTION_CAVEAT
+    assert "distance-based" not in panel.status.text()

@@ -11,8 +11,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QHBoxL
                                QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit, QToolButton,
                                QVBoxLayout, QWidget)
 
-from mds.chem.contacts import CAVEAT
+from mds.chem.contacts import CAVEAT, DISTANCE_CAVEAT
 from mds.chem.interactions import CAVEAT as INTERACTION_CAVEAT
+from mds.chem.interactions import prolif_available
 from mds.chem.interactions import INTERACTION_COLORS, InteractionResult
 from mds.chem.workflow import LigandOutcome, SCORE_DISCLAIMER
 from mds.core.paths import assets_dir
@@ -97,9 +98,15 @@ class InteractionsPanel(QWidget):
         self._current: tuple[LigandOutcome, int] | None = None
         self._contacts: list = []
 
-        self.analyse_btn = QPushButton("Analyse Interactions (ProLIF)")
-        self.analyse_btn.setToolTip("Classifies contacts as hydrogen bonds, hydrophobic contacts, "
-                                    "pi-stacking, salt bridges, etc. using distance AND angle rules.")
+        self._prolif = prolif_available()
+        backend = "ProLIF" if self._prolif else "distance-based"
+        self.analyse_btn = QPushButton(f"Analyse Interactions ({backend})")
+        self.analyse_btn.setToolTip(
+            "Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking, salt "
+            "bridges, etc. using distance AND angle rules."
+            if self._prolif else
+            "Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking and salt "
+            "bridges from distances alone. Install Open Babel to get ProLIF's angle rules.")
         self.analyse_btn.clicked.connect(self._analyse)
         self.status = ElidedLabel("Select a pose, then click Analyse.")
 
@@ -158,7 +165,8 @@ class InteractionsPanel(QWidget):
         layout.addLayout(bar)
         layout.addWidget(self.legend)
         layout.addWidget(split, 1)
-        layout.addWidget(CaveatBar(INTERACTION_CAVEAT))
+        self.caveat = CaveatBar(INTERACTION_CAVEAT if self._prolif else DISTANCE_CAVEAT)
+        layout.addWidget(self.caveat)
 
         controller.interactions_started.connect(self._started)
         controller.interactions_ready.connect(self._ready)
@@ -203,14 +211,19 @@ class InteractionsPanel(QWidget):
 
     def _started(self) -> None:
         self.analyse_btn.setEnabled(False)
-        self.status.setText("Analysing\u2026 (building protein model, running ProLIF)")
+        self.status.setText("Analysing\u2026 (building protein model, running ProLIF)"
+                            if self._prolif else
+                            "Analysing\u2026 (measuring distances to the receptor)")
 
     def _ready(self, outcome: LigandOutcome, pose_index: int, result: InteractionResult) -> None:
         self.analyse_btn.setEnabled(True)
         if self._current != (outcome, pose_index):
             return  # selection moved on while this was running; discard
+        self.caveat.setText(result.caveat)
+        suffix = "" if result.backend == "prolif" else " (distance-based)"
         self.status.setText(f"{result.n_interactions} interaction(s) across {len(result.residues)} "
-                            f"residue(s) for {outcome.name} pose #{outcome.poses[pose_index].rank}.")
+                            f"residue(s) for {outcome.name} pose "
+                            f"#{outcome.poses[pose_index].rank}.{suffix}")
         self.table.setRowCount(len(result.residues))
         for r, ri in enumerate(result.residues):
             self.table.setItem(r, 0, QTableWidgetItem(ri.residue))
@@ -225,6 +238,11 @@ class InteractionsPanel(QWidget):
         self._refresh_display()
         if result.network_html:
             self._show_diagram(result.network_html)
+        elif result.backend != "prolif":
+            self._placeholder.setText("<i>The 2D diagram needs the ProLIF backend (Open Babel), "
+                                      "which is not installed. The residue table and the 3D sticks "
+                                      "above are from the distance-based backend.</i>")
+            self._diagram_stack.setCurrentWidget(self._placeholder)
         else:
             self._placeholder.setText("<i>No 2D diagram available for this pose "
                                       "(no interactions detected, or the diagram could not be built).</i>")

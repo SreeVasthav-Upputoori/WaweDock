@@ -656,10 +656,13 @@ class Controller(QObject):
         self._contact_queue.clear()
 
     def analyze_interactions(self, outcome: LigandOutcome, pose_index: int) -> None:
-        """ProLIF interaction fingerprint + 2D diagram for one pose, run in the background.
+        """Classified interactions, and a 2D diagram where possible, for one pose.
 
-        The receptor's one-time RDKit rebuild (Open Babel bond perception) is cached across
-        calls for the same prepared receptor, so later poses analyse in well under a second.
+        Runs in the background through whichever backend is available: ProLIF where Open
+        Babel is installed, and the bundled distance-based classification otherwise. The
+        receptor's one-time RDKit rebuild (Open Babel bond perception) is cached across
+        calls for the same prepared receptor, so later poses analyse in well under a
+        second; the distance backend caches the parsed atoms instead and needs no model.
         """
         if not self._require_chemistry(): return
         if self.receptor is None:

@@ -452,7 +452,7 @@ class MainWindow(QMainWindow):
         a.add("analyse.similarity", "&Similarity && Clustering…", slot=self._show_similarity,
               tip="Tanimoto/Morgan fingerprint similarity and clustering of the prepared ligands")
         a.add("analyse.interaction_diagram", "2D Interaction &Diagram", slot=self._show_interactions,
-              tip="Protein-ligand interaction fingerprint (ProLIF) for the selected pose")
+              tip="Protein-ligand interaction fingerprint for the selected pose")
         a.add("analyse.occupancy", "Dynamic Interaction &Occupancy…", slot=self._show_occupancy,
               tip="Calculate residue interaction occupancy across PDB trajectory frames")
         a.add("analyse.cavity", "Surface and &Cavity…", slot=self._show_cavity,

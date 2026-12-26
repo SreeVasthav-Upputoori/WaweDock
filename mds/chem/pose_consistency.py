@@ -81,7 +81,7 @@ IGNORED_INTERACTIONS = frozenset({"VdWContact"})
 class ConsistencyOptions:
     """Which axes to compute, and the cut-offs the verdict uses."""
 
-    interactions: bool = True       # needs ProLIF + Open Babel; contacts are supplied by the caller
+    interactions: bool = True       # contacts are classified and supplied by the caller
     shape: bool = True              # volume overlap is the slowest axis on large ligands
     features: bool = True
     rmsd_conserved: float = 2.0     # Å; the usual redocking success criterion
@@ -410,7 +410,8 @@ def compare(reference: Chem.Mol, pose: Chem.Mol, label: str, *,
     ifp: dict = {"ifp_tanimoto": None, "conserved": (), "missing": (), "gained": ()}
     if options.interactions:
         if reference_contacts is None or pose_contacts is None:
-            notes.append("Interaction fingerprint unavailable (ProLIF/Open Babel, or no receptor).")
+            notes.append("Interaction fingerprint unavailable: no classified contacts "
+                         "(usually no prepared receptor).")
         else:
             ifp = ifp_similarity(interaction_set(reference_contacts), interaction_set(pose_contacts))
 

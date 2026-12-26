@@ -8,6 +8,8 @@ from PySide6.QtCore import Qt
 Chem = pytest.importorskip("rdkit.Chem", reason="Requires the optional RDKit backend",
                            exc_type=ImportError)
 
+from mds.chem.contacts import DISTANCE_CAVEAT
+from mds.chem.interactions import CAVEAT as PROLIF_CAVEAT
 from mds.chem.interactions import InteractionContact, InteractionResult
 from mds.chem.pharmacophore import derive
 from mds.gui.controller import Controller
@@ -40,7 +42,7 @@ def _phenol_outcomes():
     return [on_site, off_site], mol
 
 
-def _interaction_result(mol):
+def _interaction_result(mol, backend: str = "prolif"):
     """What ProLIF would report for the phenol: a donor, an acceptor, a stacked ring."""
     oxygen = next(a.GetIdx() for a in mol.GetAtoms() if a.GetSymbol() == "O")
     ring = tuple(a.GetIdx() for a in mol.GetAtoms() if a.GetIsAromatic())
@@ -50,8 +52,9 @@ def _interaction_result(mol):
         InteractionContact("PHE53:A", "PiStacking", "Pi-stacking", ring),
         InteractionContact("ILE50:A", "VdWContact", "Van der Waals contact", (oxygen,)),
     ]
+    caveat = PROLIF_CAVEAT if backend == "prolif" else DISTANCE_CAVEAT
     return InteractionResult(residues=[], network_html=None, n_interactions=len(contacts),
-                             contacts=contacts)
+                             contacts=contacts, backend=backend, caveat=caveat)
 
 
 @pytest.fixture
@@ -69,16 +72,16 @@ def panel(qapp, tmp_path, monkeypatch):
     widget.close()
 
 
-def _derive_through_panel(panel, monkeypatch):
-    """Press Derive with the ProLIF step stubbed, and hand back the interaction result."""
+def _derive_through_panel(panel, monkeypatch, backend: str = "prolif"):
+    """Press Derive with the classification step stubbed, and hand back the result."""
     tab = panel.poselab.pharmacophore_panel
     requested = []
     monkeypatch.setattr(panel.c, "analyze_interactions",
                         lambda outcome, index: requested.append((outcome, index)))
     tab.derive_btn.click()
-    assert requested, "Derive should ask the controller for the ProLIF classification"
+    assert requested, "Derive should ask the controller for the classification"
     outcome, index = requested[0]
-    panel.c.interactions_ready.emit(outcome, index, _interaction_result(panel._mol))
+    panel.c.interactions_ready.emit(outcome, index, _interaction_result(panel._mol, backend))
     return tab
 
 
@@ -228,3 +231,23 @@ def test_pharmacophore_renders_in_the_native_viewer(qapp, caplog):
         assert not script_errors, f"viewer reported JS errors: {script_errors}"
     finally:
         viewer.close()
+
+
+def test_features_derived_from_distances_say_so_in_the_caveat_and_the_source(panel, monkeypatch):
+    """Derive works without Open Babel, and the weaker backend is recorded, not hidden.
+
+    An exported pharmacophore outlives the session it was built in, so which backend
+    classified the contacts belongs in its source line.
+    """
+    tab = _derive_through_panel(panel, monkeypatch, backend="distance")
+
+    assert tab.features.rowCount() == 3
+    assert DISTANCE_CAVEAT in tab.caveat.text()
+    assert "distance-based interactions" in tab._pharmacophore.source
+
+
+def test_features_derived_through_prolif_do_not_carry_the_distance_caveat(panel, monkeypatch):
+    tab = _derive_through_panel(panel, monkeypatch)
+
+    assert DISTANCE_CAVEAT not in tab.caveat.text()
+    assert "ProLIF interactions" in tab._pharmacophore.source
