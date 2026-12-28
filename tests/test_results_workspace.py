@@ -234,3 +234,34 @@ def test_review_readout_names_the_selected_pose(panel):
     assert bar.position.text()==f'Pose 1 / 3: {outcome.name} #{pose.rank} · {pose.score:.2f} kcal/mol'
     panel.table.clearSelection()
     assert bar.position.text()=='Pose 0 / 3'      # no detail without a selected pose
+
+
+def test_the_viewer_keeps_its_width_on_every_stage_that_has_a_panel(qapp):
+    """The 3D view is the point of the Review stage, and it was collapsing to nothing.
+
+    Each side panel is inserted in front of the viewer, so the two-number size list
+    that used to describe (panel, viewer) started describing (PoseLab, Review) as
+    soon as PoseLab was added, leaving the viewer at zero width.
+    """
+    from PySide6.QtWidgets import QWidget
+
+    from mds.gui.workspaces import WorkspaceHost
+
+    viewport = QWidget()
+    host = WorkspaceHost(viewport)
+    host.resize(1400, 800)
+    review, poselab = QWidget(), QWidget()
+    host.set_side_panel(2, review)
+    host.set_side_panel(3, poselab)
+    host.show()
+    qapp.processEvents()
+
+    for stage in (2, 3):
+        host.select(stage)
+        qapp.processEvents()
+        sizes = host.splitter.sizes()
+        assert sizes[-1] > 0, f"stage {stage} left the viewer at zero width"
+        panel = host._side_panels[stage]
+        assert panel.isVisible()
+        assert sizes[host.splitter.indexOf(panel)] > 0
+    host.close()

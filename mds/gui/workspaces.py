@@ -91,10 +91,34 @@ class WorkspaceHost(QWidget):
         """Put ``panel`` beside the viewer, shown only while ``stage`` is current."""
         self._side_panels[stage] = panel
         self.splitter.insertWidget(0, panel)
-        self.splitter.setStretchFactor(0, 2)
-        self.splitter.setStretchFactor(1, 3)
-        self.splitter.setSizes([550, 850])
         panel.hide()
+        for index in range(self.splitter.count() - 1):
+            self.splitter.setStretchFactor(index, 2)
+        self.splitter.setStretchFactor(self.splitter.count() - 1, 3)
+        self._repair_split()
+
+    def _repair_split(self):
+        """Give the viewer width back when the split has collapsed it to nothing.
+
+        Every side panel is inserted in front of the viewer, so a fixed two-number
+        size list stops meaning (panel, viewer) the moment there is a second panel:
+        it then describes the two panels and leaves the viewer at zero width. That
+        is how the 3D view vanished from the Review and PoseLab stages. Only a
+        collapsed widget is corrected, so a split the user has dragged is left as
+        they left it.
+        """
+        count = self.splitter.count()
+        if count < 2:
+            return
+        sizes = self.splitter.sizes()
+        viewer = count - 1
+        panels = [i for i in range(viewer) if self.splitter.widget(i).isVisible()]
+        if sizes[viewer] > 0 and all(sizes[i] > 0 for i in panels):
+            return
+        total = sum(sizes) or self.splitter.width() or 1400
+        width = int(total * 0.42)
+        self.splitter.setSizes([width if i in panels else 0 for i in range(viewer)]
+                               + [max(total - width * len(panels), 1)])
 
     @property
     def _results(self):
@@ -118,6 +142,7 @@ class WorkspaceHost(QWidget):
         stage = self.tabs.currentIndex()
         for index, panel in self._side_panels.items():
             panel.setVisible(stage == index and not self._focus)
+        self._repair_split()
 
     def set_focus_mode(self, enabled):
         self._focus = enabled

@@ -26,7 +26,7 @@ from PySide6.QtCore import QSettings, QSize, QStandardPaths, QTimer, Qt, QUrl, q
 from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QDrag, QDragEnterEvent,
                            QDropEvent, QIcon, QKeySequence, QPixmap)
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QInputDialog, QLabel,
-                               QMainWindow, QMenu, QMessageBox, QTableWidget,
+                               QMainWindow, QMenu, QMessageBox, QTabBar, QTableWidget,
                                QTableWidgetItem, QToolBar, QVBoxLayout, QDialog, QWidget)
 
 from mds import APP_NAME, __version__
@@ -233,6 +233,23 @@ class MainWindow(QMainWindow):
                 self.dock_project.show()
                 self.dock_docking.show()
         self._workspace_mode = index
+        self._sync_dock_tab_bars()
+
+    def _sync_dock_tab_bars(self) -> None:
+        """Hide the tab bar a tabified dock group leaves behind when all its docks are hidden.
+
+        Qt drops a dock out of its group when the user closes it, but a dock hidden
+        in code keeps its tab. On the full-width stages every dock is hidden at once,
+        and the group's tab bar stayed on screen: "Project Explorer" and "Selection &
+        Cleanup" were being drawn over PoseLab's own panel.
+        """
+        showing = {dock.windowTitle() for dock in self.findChildren(QDockWidget)
+                   if dock.isVisible()}
+        for bar in self.findChildren(QTabBar):
+            if bar.parent() is not self:
+                continue        # a panel's own tabs, not a dock group's
+            titles = {bar.tabText(i) for i in range(bar.count())}
+            bar.setVisible(bool(titles & showing))
 
     def _activate_docking_step(self, index: int) -> None:
         if not self._restoring_workspace:
@@ -299,10 +316,17 @@ class MainWindow(QMainWindow):
         self.viewer.export_image(path, scale)
         self.status.showMessage(f"Image written to {path}", 6000)
 
-    def _show_pose_in_interactions(self, outcome, pose_index: int) -> None:
-        """A pose chosen in PoseLab is shown on the Interactions screen."""
-        self.workspace.select(2)
+    def _show_pose_from_poselab(self, outcome, pose_index: int) -> None:
+        """A pose chosen in PoseLab goes into the 3D view, without leaving PoseLab.
+
+        The ranked table is the reason the user is here, and at twenty thousand
+        poses it is not something to be thrown away by a click: the pose appears
+        beside it instead. The Interactions screen is set to the same pose, so it
+        is already showing it if the user goes there next.
+        """
         self.results_panel.select_pose(outcome, pose_index)
+        pose = outcome.poses[pose_index]
+        self.status.showMessage(f"{outcome.name} pose #{pose.rank} in the 3D view", 8000)
 
     def _clear_pose(self) -> None:
         if self._pose_object:
@@ -686,7 +710,7 @@ class MainWindow(QMainWindow):
         self.results_panel.pose_selected.connect(self.poselab_panel.set_pose)
         self.results_panel.pose_cleared.connect(self.poselab_panel.clear_pose)
         self.results_panel.selection_changed.connect(self.poselab_panel.set_comparison_rows)
-        self.poselab_panel.pose_requested.connect(self._show_pose_in_interactions)
+        self.poselab_panel.pose_requested.connect(self._show_pose_from_poselab)
         self.poselab_panel.imported_pose_requested.connect(self._show_imported_pose)
         if self.viewer is not None:
             self.viewer.visibility_changed.connect(self._review_visibility_changed)

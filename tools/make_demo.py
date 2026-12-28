@@ -207,6 +207,21 @@ def stable_view(pump: Pump, app, viewer, tries: int = 60) -> list:
     return previous or [0, 0, 0, -50, 0, 0, 0, 1]
 
 
+def pulled_back(view: list, factor: float) -> list:
+    """The same camera, moved away from what it is looking at.
+
+    3Dmol's view is ``[x, y, z, z-position, qx, qy, qz, qw]``, and the fourth
+    number moves the model along the camera axis: larger is closer, so a factor
+    below one pulls back. Doing this arithmetically beats calling ``zoom``, which
+    animates: a zoom issued while ``zoomTo`` is still running is overwritten by
+    the end of that animation, which is how an earlier attempt kept landing the
+    camera inside the fold.
+    """
+    out = list(view)
+    out[3] = view[3] * factor
+    return out
+
+
 def orbit_views(base: list, turns: float, frames: int) -> list[list]:
     """``setView`` arguments for a full, deterministic orbit about the Y axis.
 
@@ -373,6 +388,28 @@ def ensure_state(window, pump: Pump, reuse: bool) -> dict:
     return summary
 
 
+def ensure_reference(window, pump: Pump) -> str:
+    """Set the co-crystal ligand as the reference pose, which is what PoseLab ranks against.
+
+    Boxing the site from BEN does not make it the reference; that is a separate choice,
+    and PoseLab needs it. Set here rather than inside a scene so the comparison is ready
+    before any frame is captured, and so a scene never silently falls back to ranking
+    poses against another pose.
+    """
+    controller = window.controller
+    if controller.reference is not None:
+        return controller.reference_name
+    ligands = [h for h in controller.hetero
+               if h.kind == "ligand" and getattr(h, "extracted_to", None)]
+    if not ligands:
+        print("  no extracted co-crystal ligand: PoseLab will rank against a docked pose")
+        return ""
+    controller.set_reference(ligands[0])
+    pump.until(lambda: controller.reference is not None, 300, "the reference pose")
+    print(f"  reference pose: {controller.reference_name}")
+    return controller.reference_name
+
+
 # -------------------------------------------------------------------- scenes
 FPS = 30
 SCENE_SECONDS = 6
@@ -516,12 +553,18 @@ def scene_box(ctx):
 
 
 def scene_results(ctx):
-    """6. The results table and the score chart, Jobs docked at the edge."""
+    """6. The ranked results and the score chart, with the whole protein behind them."""
     w, app, pump, viewer = ctx.window, ctx.app, ctx.pump, ctx.viewer
     w.workspace.select(2)
-    w.category_bar.select(4)
-    _only(w, w.dock_jobs)
-    w.results_panel.show()
+    w.category_bar.select(3)
+    _only(w)
+    panel = w.results_panel
+    panel.show()
+    panel.analysis_tabs.setCurrentWidget(panel.score_chart)
+    # The panel is half the window now that the viewer sits beside it, so the table
+    # gets the larger share of it: the scores are what this scene is about.
+    panel.splitter.setSizes([520, 440])
+    viewer.clear_box()
     _settle(app, pump, viewer)
     base = stable_view(pump, app, viewer)
     views = orbit_views(base, turns=0.35, frames=ctx.frames)
@@ -536,7 +579,8 @@ def scene_poses(ctx):
     w, app, pump, viewer = ctx.window, ctx.app, ctx.pump, ctx.viewer
     w.workspace.select(2)
     w.category_bar.select(3)
-    _only(w, w.dock_jobs)
+    _only(w)
+    w.results_panel.splitter.setSizes([640, 320])
     bar = w.results_panel.review_bar
     best = max(w.controller.outcomes, key=lambda o: len(o.poses))
     w.results_panel.select_pose(best, 0)
@@ -557,6 +601,160 @@ def scene_poses(ctx):
     return step
 
 
+def _native(ctx):
+    """Benzamidine's outcome: the native ligand, the one with a crystal pose to check."""
+    outcomes = ctx.window.controller.outcomes
+    return next((o for o in outcomes if o.name.startswith("benzamidine")),
+                max(outcomes, key=lambda o: len(o.poses)))
+
+
+def _classified(ctx):
+    """The Interactions screen with the selected pose classified, contacts drawn in 3D."""
+    w, app, pump, viewer = ctx.window, ctx.app, ctx.pump, ctx.viewer
+    w.workspace.select(2)
+    w.category_bar.select(3)
+    _only(w)
+    panel = w.results_panel
+    # The pocket side chains are drawn on the receptor object, so hiding the protein
+    # takes them with it. Thin the rest of the protein to lines instead: the pocket
+    # keeps its sticks, and the cartoon stops standing between the camera and the
+    # ligand it is supposed to be showing.
+    panel.review_bar.hide_protein.setChecked(False)
+    viewer.clear_box()
+    rec = next((n for n in w.project_explorer.object_names("Proteins")
+                if n.endswith("(prepared)")), None)
+    if rec:
+        viewer.set_representation(rec, "lines")
+    panel.select_pose(_native(ctx), 0)
+    panel.analysis_tabs.setCurrentWidget(panel.interactions_panel)
+    tab = panel.interactions_panel
+    tab.show_3d.setChecked(True)
+    tab.labels.setChecked(True)
+    if not tab._contacts:
+        print("    classifying interactions")
+        started = time.monotonic()
+        tab.analyse_btn.click()
+        pump.until(lambda: bool(tab._contacts), 900, "the interaction analysis")
+        print(f"    {len(tab._contacts)} contacts in {time.monotonic() - started:.1f}s")
+    # Van der Waals contacts are reported across most of the interface and would
+    # bury the pose in labels; they stay in the table, off the picture.
+    for kind in ("VdWContact",):
+        if kind in tab.legend._boxes:
+            tab.legend._boxes[kind].setChecked(False)
+    panel.review_bar.fit.click()
+    _settle(app, pump, viewer, 40)
+    # Fit frames fifteen atoms, which leaves the camera inside the fold. Pull it
+    # back from the settled view rather than calling zoom(): the fit animates, and
+    # a zoom applied while it is still running is simply overwritten by its end.
+    base = pulled_back(stable_view(pump, app, viewer), 0.87)
+    pump.js(viewer, f"viewer.setView({json.dumps(base)}); viewer.render(); true")
+    app.processEvents()
+    return panel, tab, base
+
+
+def scene_interactions(ctx):
+    """7. One pose's contacts: dashed sticks in 3D, the same contacts listed and diagrammed."""
+    pump, viewer = ctx.pump, ctx.viewer
+    _panel, _tab, base = _classified(ctx)
+    views = orbit_views(base, turns=0.3, frames=ctx.frames)
+
+    def step(i):
+        pump.js(viewer, f"viewer.setView({json.dumps(views[i])}); viewer.render(); true")
+    return step
+
+
+def scene_interaction_filter(ctx):
+    """8. The legend as a filter: the hydrophobic contacts dropped, then brought back.
+
+    Nothing is recomputed here. The chips decide what the 3D view draws, which is
+    the difference between a picture of a pose and something a reviewer can read.
+    """
+    app, pump, viewer = ctx.app, ctx.pump, ctx.viewer
+    _panel, tab, base = _classified(ctx)
+    views = orbit_views(base, turns=0.2, frames=ctx.frames)
+    # The contacts that survive the filter: everything a reviewer would quote first.
+    weak = [kind for kind in tab.legend._boxes if kind == "Hydrophobic"]
+    drop_at, restore_at = ctx.frames // 3, 2 * ctx.frames // 3
+
+    def step(i):
+        if i in (drop_at, restore_at):
+            for kind in weak:
+                tab.legend._boxes[kind].setChecked(i == restore_at)
+            app.processEvents()
+        pump.js(viewer, f"viewer.setView({json.dumps(views[i])}); viewer.render(); true")
+    return step
+
+
+def _ranked(ctx):
+    """PoseLab with every docked pose measured against the co-crystal reference."""
+    w, app, pump, viewer = ctx.window, ctx.app, ctx.pump, ctx.viewer
+    w.workspace.select(3)
+    w.category_bar.select(4)
+    _only(w)
+    # PoseLab asks how the pose sits against the reference, not what it touches, so
+    # the receptor is taken out of the picture and the two molecules are left in it.
+    w.results_panel.review_bar.hide_protein.setChecked(True)
+    viewer.clear_box()
+    lab = w.poselab_panel
+    lab.tabs.setCurrentWidget(lab.consistency_panel)
+    panel = lab.consistency_panel
+    position = panel.reference.findData("crystal")
+    if position >= 0:
+        panel.reference.setCurrentIndex(position)
+    if panel.table.rowCount() == 0:
+        print("    comparing every pose against the reference")
+        started = time.monotonic()
+        panel.compare_btn.click()
+        pump.until(lambda: panel.table.rowCount() > 0 and panel.compare_btn.isEnabled(), 1800,
+                   "the pose comparison")
+        print(f"    {panel.table.rowCount()} poses ranked in {time.monotonic() - started:.1f}s")
+    # The contact sticks belong to the Interactions screen; here the question is
+    # how the pose sits against the reference, so the view is left to say that.
+    viewer.clear_interactions()
+    _only(w)
+    w.results_panel.review_bar.fit.click()
+    _settle(app, pump, viewer, 40)
+    base = pulled_back(stable_view(pump, app, viewer), 0.92)
+    pump.js(viewer, f"viewer.setView({json.dumps(base)}); viewer.render(); true")
+    w.repaint()
+    app.processEvents()
+    return panel, base
+
+
+def scene_poselab(ctx):
+    """9. PoseLab: every pose scored against the reference binding mode, ranked."""
+    app, pump, viewer = ctx.app, ctx.pump, ctx.viewer
+    panel, base = _ranked(ctx)
+    panel.table.clearSelection()
+    app.processEvents()
+    views = orbit_views(base, turns=0.15, frames=ctx.frames)
+    # The table is the subject, so the viewport only drifts behind it.
+
+    def step(i):
+        pump.js(viewer, f"viewer.setView({json.dumps(views[i])}); viewer.render(); true")
+    return step
+
+
+def scene_poselab_detail(ctx):
+    """10. Stepping the ranked rows: the radar and the kept, lost and gained contacts."""
+    w, app, pump, viewer = ctx.window, ctx.app, ctx.pump, ctx.viewer
+    panel, base = _ranked(ctx)
+    rows = min(3, panel.table.rowCount())
+    hold = max(1, ctx.frames // max(1, rows))
+    views = orbit_views(base, turns=0.15, frames=ctx.frames)
+
+    def step(i):
+        if i % hold == 0:
+            panel.table.selectRow(min(rows - 1, i // hold))
+            # Showing a pose touches the project explorer, which can bring its dock
+            # back; this stage is meant to be the table and the view, nothing else.
+            _only(w)
+            app.processEvents()
+            w.repaint()
+        pump.js(viewer, f"viewer.setView({json.dumps(views[i])}); viewer.render(); true")
+    return step
+
+
 #: The cut, in order. Scene 5 of the original outline (a progress bar during the
 #: run) is deliberately absent: it was dead air, and it was the one scene that
 #: could not be reproduced without docking again.
@@ -567,6 +765,10 @@ SCENES = (
     ("4-box", scene_box),
     ("6-results", scene_results),
     ("7-poses", scene_poses),
+    ("8-interactions", scene_interactions),
+    ("9-interaction-filter", scene_interaction_filter),
+    ("10-poselab", scene_poselab),
+    ("11-poselab-detail", scene_poselab_detail),
 )
 
 
@@ -638,6 +840,14 @@ DEFAULT_CAPTIONS = {
                   "Scores are predicted, not measured affinities"],
     "7-poses": ["Step the poses against a locked reference",
                 "Benzamidine, the native ligand, scores best at -6.0 kcal/mol"],
+    "8-interactions": ["See what the pose touches",
+                       "Contacts classified by distance and angle, drawn in 3D and in 2D"],
+    "9-interaction-filter": ["The legend is a filter",
+                             "Drop the hydrophobic contacts, keep the hydrogen bonds"],
+    "10-poselab": ["PoseLab: rank by binding mode, not by score",
+                   "Every pose measured against the co-crystal reference"],
+    "11-poselab-detail": ["Five axes behind one verdict",
+                          "Geometry, contacts, features, shape, orientation"],
 }
 
 
@@ -724,6 +934,77 @@ def probe_duration(path: Path) -> float:
         return 0.0
     h, m, sec = match.groups()
     return int(h) * 3600 + int(m) * 60 + float(sec)
+
+
+# ------------------------------------------------------------------- the stills
+def stills(args) -> int:
+    """Set up every scene and save one frame of each, without encoding anything.
+
+    This is both the still-image deliverable and the cheap way to find out that a
+    scene can still be set up: a scene that cannot is reported here in a minute
+    rather than discovered part-way through a capture.
+    """
+    import tempfile
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    holder = tempfile.TemporaryDirectory(prefix="wawedock-stills-")
+    started_all = time.monotonic()
+
+    print("Building the window")
+    app, window, pump = build_window(Path(holder.name))
+    ensure_state(window, pump, args.reuse_run)
+    ensure_reference(window, pump)
+
+    viewer = window.viewer
+    structure = window.controller.source_pdb.stem if window.controller.source_pdb else "3PTB"
+    comp = Composite(window, viewer, pump)
+    comp.composite = True
+    detected = False
+    ctx = Ctx(app=app, window=window, viewer=viewer, pump=pump,
+              structure=structure, frames=FPS * SCENE_SECONDS)
+
+    failures, written = [], []
+    for name, build in SCENES:
+        print(f"Scene {name}")
+        try:
+            step = build(ctx)
+            if not detected:
+                comp.detect()
+                detected = True
+            step(0)
+            frame = None
+            for _ in range(40):
+                try:
+                    frame = comp.frame()
+                    break
+                except RuntimeError:
+                    pump.js(viewer, "requestViewportSync(); true")
+                    app.processEvents()
+                    time.sleep(0.02)
+            if frame is None:
+                raise RuntimeError("the viewer canvas never matched its rectangle")
+        except Exception as exc:                        # noqa: BLE001
+            failures.append((name, f"{type(exc).__name__}: {exc}"))
+            print(f"  FAILED: {type(exc).__name__}: {exc}")
+            continue
+        path = OUT / f"still-{name}.png"
+        frame.save(str(path), "PNG")
+        written.append(path)
+        print(f"  -> {path.name}")
+
+    window.close()
+    app.processEvents()
+    holder.cleanup()
+    print("\n" + "=" * 68)
+    print(f"{len(written)} still(s) in {time.monotonic() - started_all:.1f}s, {WIDTH}x{HEIGHT}")
+    for path in written:
+        print(f"  {path.name:<32} {path.stat().st_size / 1e6:.2f} MB")
+    if failures:
+        print("\nSCENES NOT CAPTURED:")
+        for name, why in failures:
+            print(f"  {name}: {why}")
+    print("=" * 68)
+    return 1 if failures else 0
 
 
 # -------------------------------------------------------------------- the probe
@@ -829,6 +1110,7 @@ def capture(args) -> int:
 
     summary = ensure_state(window, pump, args.reuse_run)
     docking_seconds = summary.get("docking_seconds", 0.0)
+    ensure_reference(window, pump)
 
     viewer = window.viewer
     structure = window.controller.source_pdb.stem if window.controller.source_pdb else "3PTB"
@@ -914,9 +1196,17 @@ def capture(args) -> int:
     still_ms = (time.monotonic() - still_started) * 1000 / max(1, still_count)
 
     captions_path = OUT / "captions.json"
-    if not captions_path.is_file():
-        captions_path.write_text(json.dumps(DEFAULT_CAPTIONS, indent=2), encoding="utf-8")
-    captions = json.loads(captions_path.read_text(encoding="utf-8"))
+    captions = DEFAULT_CAPTIONS
+    if captions_path.is_file():
+        captions = json.loads(captions_path.read_text(encoding="utf-8"))
+    # A scene added since the file was written would otherwise be captionless, and the
+    # file is the place the wording is edited, so fill the gaps rather than ignore them.
+    missing = {name: words for name, words in DEFAULT_CAPTIONS.items() if name not in captions}
+    if missing or not captions_path.is_file():
+        captions = {**captions, **missing}
+        captions_path.write_text(json.dumps(captions, indent=2), encoding="utf-8")
+        if missing:
+            print(f"  captions.json gained {len(missing)} new scene(s)")
 
     demo = OUT / "demo.mp4"
     print("Caption pass")
@@ -954,9 +1244,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="composite a single frame, report timings, and stop")
     parser.add_argument("--captions-only", action="store_true",
                         help="re-cut docs/demo/demo.mp4 from the existing master and captions.json")
+    parser.add_argument("--stills-only", action="store_true",
+                        help="save one still per scene and stop, without encoding a video")
     args = parser.parse_args(argv)
     if args.probe_frame:
         return probe(args)
+    if args.stills_only:
+        return stills(args)
     if args.captions_only:
         master = OUT / "master.mp4"
         if not master.is_file():

@@ -163,3 +163,38 @@ def test_the_example_can_be_compared_end_to_end(poselab):
     assert "of 4 compound(s)" in tab.headline.text(), tab.headline.text()
     # Benzamidine IS the reference ligand, so its best pose has to come out on top.
     assert tab.table.item(0, 0).text().startswith("benzamidine"), tab.table.item(0, 0).text()
+
+
+def test_picking_a_ranked_pose_shows_it_without_leaving_poselab(qapp, tmp_path, monkeypatch):
+    """Clicking a row must not throw the user off the ranked table.
+
+    At twenty thousand poses the table is the work; a row is picked to look at a
+    pose beside it, not to be moved to another screen and have to navigate back.
+    """
+    from PySide6.QtCore import QSettings
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    from mds.chem.workflow import LigandOutcome
+    from mds.engines.base import Pose
+    from mds.gui.main_window import MainWindow
+
+    mol = Chem.AddHs(Chem.MolFromSmiles("c1ccccc1O"))
+    assert AllChem.EmbedMolecule(mol, randomSeed=42) == 0
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    window = MainWindow(settings, use_viewer=False, restore_session=False)
+    try:
+        outcomes = [LigandOutcome("phenol", "ok", poses=[Pose(1, -7.5, 0, 0, "")],
+                                  mols=[mol], reference_rmsd=[None])]
+        window.controller.outcomes = outcomes
+        window.results_panel.show_outcomes(outcomes)
+        window.workspace.select(3)
+        assert window.workspace.tabs.currentIndex() == 3
+
+        window.poselab_panel.pose_requested.emit(outcomes[0], 0)
+        qapp.processEvents()
+
+        assert window.workspace.tabs.currentIndex() == 3, "PoseLab was left behind"
+        assert window.results_panel.review_bar.position.text().startswith("Pose 1")
+    finally:
+        window.close()

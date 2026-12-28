@@ -253,3 +253,32 @@ def test_self_test_job_appears_in_jobs_panel(window):
 def test_layout_version_rejects_stale_state(window, settings):
     settings.setValue("session/state", b"garbage")
     assert LayoutManager(window, settings).restore_session() is False
+
+
+def test_hidden_docks_do_not_leave_their_tab_names_on_a_full_width_stage(qapp, tmp_path):
+    """Qt keeps a tabified group's tab bar when the docks are hidden in code.
+
+    On the Review and PoseLab stages every dock is hidden at once, and the leftover
+    bar painted "Project Explorer" and "Selection & Cleanup" over the panel.
+    """
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QDockWidget, QTabBar
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    window = MainWindow(settings, use_viewer=False, restore_session=False)
+    try:
+        window.show()
+        qapp.processEvents()
+        window.workspace.select(3)
+        qapp.processEvents()
+
+        assert not any(dock.isVisible() for dock in window.findChildren(QDockWidget))
+        leftover = [bar for bar in window.findChildren(QTabBar)
+                    if bar.parent() is window and bar.isVisible() and bar.count()]
+        assert not leftover, [[b.tabText(i) for i in range(b.count())] for b in leftover]
+
+        window.workspace.select(0)
+        qapp.processEvents()
+        assert window.dock_project.isVisible()
+    finally:
+        window.close()
