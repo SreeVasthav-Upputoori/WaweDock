@@ -220,8 +220,9 @@ def test_prolif_interactions_classify_real_docked_pose(hiv_protease, tmp_path):
     assert result.n_interactions > 0
     labels = {t for r in result.residues for t in r.interactions}
     assert any("H-bond" in l or "Hydrophobic" in l or "Van der Waals" in l for l in labels)
-    assert result.network_html and "vis-network.min.js" in result.network_html
-    assert "unpkg.com" not in result.network_html   # must not depend on a live CDN
+    assert result.network_html and "<svg" in result.network_html
+    assert "<script" not in result.network_html and "unpkg.com" not in result.network_html, \
+        "the diagram is one self-contained SVG: no scripts, no live CDN"
 
 
 def test_interaction_caveat_is_conservative():

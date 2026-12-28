@@ -81,11 +81,10 @@ class InteractionTypeBar(QWidget):
 BACKEND_TOOLTIPS = {
     "plip": ("Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking, "
              "cation-pi, salt bridges, halogen bonds, metal coordination and water bridges "
-             "using distance AND angle rules, after protonating the complex itself. "
-             "No 2D diagram: switch to ProLIF for that."),
+             "using distance AND angle rules, after protonating the complex itself."),
     "prolif": ("Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking, salt "
-               "bridges, etc. using distance AND angle rules, and is the only backend that "
-               "draws the 2D diagram."),
+               "bridges, etc. using distance AND angle rules, and is the only backend that also "
+               "reports van der Waals contacts."),
     "distance": ("Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking and "
                  "salt bridges from distances alone. Install PLIP or Open Babel for angle "
                  "rules and protonation."),
@@ -267,12 +266,6 @@ class InteractionsPanel(QWidget):
         self._refresh_display()
         if result.network_html:
             self._show_diagram(result.network_html)
-        elif result.backend != "prolif":
-            self._placeholder.setText(
-                f"<i>Only the ProLIF backend draws the 2D diagram. The residue table and the 3D "
-                f"sticks above come from the {BACKEND_NAMES[result.backend]} backend; switch with "
-                f"Analyse \u25b8 Interaction Backend to get the diagram too.</i>")
-            self._diagram_stack.setCurrentWidget(self._placeholder)
         else:
             self._placeholder.setText("<i>No 2D diagram available for this pose "
                                       "(no interactions detected, or the diagram could not be built).</i>")

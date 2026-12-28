@@ -244,11 +244,18 @@ cavity measurement.
    and draws a 2D interaction diagram, entirely offline. Three backends, chosen under
    **Analyse ▸ Interaction Backend** or automatically in this order:
 
-   | Backend | Rules | Protonates | Water bridges | 2D diagram | Needs |
-   |---|---|---|---|---|---|
-   | **PLIP** | distance and angle | yes, itself | yes | no | PLIP + Open Babel |
-   | **ProLIF** | distance and angle | no, trusts the prepared receptor | no | yes | Open Babel |
-   | **Distance** | distance only | no | no | no | nothing, bundled |
+   | Backend | Rules | Protonates | Water bridges | Needs |
+   |---|---|---|---|---|
+   | **PLIP** | distance and angle | yes, itself | yes | PLIP + Open Babel |
+   | **ProLIF** | distance and angle | no, trusts the prepared receptor | no | Open Babel |
+   | **Distance** | distance only | no | no | nothing, bundled |
+
+   The diagram is drawn from the contacts themselves, so every backend produces one and it can
+   never disagree with the residue table beside it: the ligand as a flat formula, one labelled
+   bubble per contacting residue, and a coloured line from the exact ligand atom the backend
+   held responsible. Hovering a line gives the residue, the interaction and the distance
+   between the two reported ends. Where a bubble sits is not a measurement: it is placed on the
+   side of the ligand its own contacts are on, which is as much as a flat picture can claim.
 
    The first two are GPL-licensed and so are optional extras (see below); the distance backend is
    bundled, so the packaged `.exe` reports geometric candidates rather than nothing at all. Every
@@ -394,7 +401,7 @@ Licensing below):
 
 ```powershell
 pip install wawedock[plip]              # PLIP, the preferred backend
-pip install wawedock[interactions]      # ProLIF, which also draws the 2D diagram
+pip install wawedock[interactions]      # ProLIF, the second-choice backend
 ```
 
 PLIP declares the PyPI `openbabel` distribution, which is a different package from the

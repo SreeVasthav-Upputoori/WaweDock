@@ -32,7 +32,6 @@ if TYPE_CHECKING:
 import json
 import logging
 import math
-import re
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -246,14 +245,8 @@ def compute_interactions(protein_rdkit: Chem.Mol, pose: Chem.Mol, *, diagram: bo
 
     residues = [ResidueInteractions(res, sorted(types)) for res, types in sorted(by_residue.items())]
 
-    html = None
-    if diagram and n:
-        try:
-            html = _build_network_html(fp, lig_mol, display_labels)
-        except Exception:  # noqa: BLE001 — diagram is a bonus; never fail the analysis for it
-            log.warning("Could not build the interaction diagram", exc_info=True)
-            html = None
-    return InteractionResult(residues, html, n, contacts)
+    return InteractionResult(residues, _diagram_html(pose, contacts) if diagram else None,
+                             n, contacts)
 
 
 def prolif_available() -> bool:
@@ -270,8 +263,7 @@ def prolif_available() -> bool:
 #: PLIP leads because it protonates the complex itself rather than trusting the hydrogens
 #: receptor preparation happened to leave, it is the only one that reports water-mediated
 #: bonds, and its rules are the ones most papers quote. ProLIF is a close second on geometry
-#: and is the only backend that draws the 2D diagram, so it stays worth choosing by hand. The
-#: distance fallback is last: it is bundled, so it is what the packaged .exe falls back to, and
+#: and so stays worth choosing by hand. The distance fallback is last: it is bundled, so it is what the packaged .exe falls back to, and
 #: it reports geometric candidates rather than classified interactions.
 BACKENDS = ("plip", "prolif", "distance")
 
@@ -352,7 +344,10 @@ def classify(receptor_pdb: Path, pose: "Chem.Mol", *, diagram: bool = True,
 
     if chosen == "plip":
         from mds.chem.plip_backend import classify_with_plip
-        return None, classify_with_plip(Path(receptor_pdb), pose)
+        result = classify_with_plip(Path(receptor_pdb), pose)
+        if diagram:
+            result.network_html = _diagram_html(pose, result.contacts)
+        return None, result
 
     if chosen == "prolif":
         protein = protein_rdkit if protein_rdkit is not None else protein_to_rdkit(receptor_pdb)
@@ -366,7 +361,8 @@ def classify(receptor_pdb: Path, pose: "Chem.Mol", *, diagram: bool = True,
             labels.append(contact.label)
     residues = [ResidueInteractions(residue, sorted(labels))
                 for residue, labels in sorted(by_residue.items())]
-    return None, InteractionResult(residues, None, len(contacts), contacts,
+    return None, InteractionResult(residues, _diagram_html(pose, contacts) if diagram else None,
+                                   len(contacts), contacts,
                                    backend="distance", caveat=DISTANCE_CAVEAT)
 
 
@@ -400,17 +396,18 @@ def _format_residue(prot_res) -> str:
     return text.replace(".", ":") if ":" not in text else text
 
 
-def _build_network_html(fp, lig_mol, display_labels=None) -> str:
-    from prolif.plotting.network import LigNetwork
+def _diagram_html(pose, contacts) -> str | None:
+    """The 2D diagram for these contacts, or ``None`` when it could not be drawn.
 
-    # prolif.molecule.Molecule IS an rdkit.Chem.Mol subclass; pass it directly.
-    net = LigNetwork.from_fingerprint(fp, lig_mol, kind="frame", frame=0, display_all=False)
-    html = net._get_html()
-    for internal, original in (display_labels or {}).items():
-        html = html.replace(json.dumps(internal), json.dumps(original))
-    # ProLIF's template loads vis-network's JS and CSS from unpkg.com; replace both with the
-    # vendored copies (mds/assets/viewer/vis-network.min.{js,css}) so the diagram renders with
-    # no network access. The caller sets the QWebEngineView base URL to that same folder.
-    html = re.sub(r'src="https://unpkg\.com/vis-network[^"]*\.js"', 'src="vis-network.min.js"', html)
-    html = re.sub(r'href="https://unpkg\.com/vis-network[^"]*\.css"', 'href="vis-network.min.css"', html)
-    return html
+    Drawn from the contacts themselves rather than from any one backend's own objects, so
+    every backend gets the same picture and the picture can never disagree with the table
+    beside it. A diagram is a bonus: a failure here must never lose the analysis.
+    """
+    if not contacts:
+        return None
+    try:
+        from mds.chem.diagram2d import build_diagram_html
+        return build_diagram_html(pose, contacts)
+    except Exception:  # noqa: BLE001 - never fail an analysis for its illustration
+        log.warning("Could not build the interaction diagram", exc_info=True)
+        return None

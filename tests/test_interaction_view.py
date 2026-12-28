@@ -130,7 +130,9 @@ def test_a_distance_based_classification_is_never_mistaken_for_a_prolif_one(pane
 
     assert panel.caveat.text() == DISTANCE_CAVEAT
     assert "(distance-based)" in panel.status.text()
-    assert "ProLIF" in panel._placeholder.text(), "says why there is no 2D diagram"
+    # The diagram is drawn from the contacts, so every backend gets one: a missing diagram
+    # must not be blamed on the backend any more.
+    assert "ProLIF" not in panel._placeholder.text()
 
 
 def test_a_prolif_classification_keeps_the_prolif_caveat(panel):

@@ -200,7 +200,7 @@ def test_plip_classifies_a_hydrogen_bond_and_says_it_was_plip(phenol_site):
     assert "PLIP" in result.caveat
     assert result.n_interactions, "the hydroxyl is 2.8 A from the carboxylate and pointed at it"
     assert {"HBDonor", "HBAcceptor"} & {c.interaction for c in result.contacts}
-    assert result.network_html is None, "only ProLIF draws the 2D diagram"
+    assert result.network_html is None, "the backend classifies; classify() draws"
 
 
 @requires_plip
