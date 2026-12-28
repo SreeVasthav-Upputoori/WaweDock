@@ -65,7 +65,9 @@ def test_viewer_box_status_colors_preserve_camera(qapp):
     viewer.resize(500,400); viewer.show()
     try:
         assert wait_until(lambda:viewer._ready,20)
-        for status,color in [('ok','#2ecc71'),('warning','#f39c12'),('error','#e74c3c')]:
+        # With no protein loaded on a dark page, an "ok" box is white; the two alert
+        # colours never change, whatever is on screen.
+        for status,color in [('ok','#ffffff'),('warning','#f39c12'),('error','#e74c3c')]:
             results=[]
             script="""JSON.stringify((() => {
               const before=viewer.getView();
@@ -135,3 +137,109 @@ def test_controller_tracks_positioned_reference_and_manual_box(qapp,tmp_path):
     assert any('1/1 heavy atom(s) outside' in w for w in controller.validate_box().warnings)
     controller.set_box_reference(None)
     assert 'No positioned reference ligand' in controller.validate_box().render()
+
+
+# --------------------------------------------- the box colour follows the protein
+
+
+def _probe(viewer,script):
+    """Run one JavaScript expression in the viewer and return its parsed JSON result."""
+    results=[]
+    viewer.page().runJavaScript(script,results.append)
+    assert wait_until(lambda:bool(results),10)
+    return json.loads(results[0])
+
+
+@pytest.fixture
+def loaded_viewer(qapp,tmp_path):
+    """A viewer holding one small protein, so colour schemes have something to act on."""
+    from mds.render.mol3d import Mol3DViewer
+    pdb="\n".join(
+        f"ATOM  {i:5d}  CA  GLY A{i:4d}    {i*3.8:8.3f}{0.0:8.3f}{0.0:8.3f}  1.00  0.00           C"
+        for i in range(1,9))+"\nEND\n"
+    viewer=Mol3DViewer()
+    viewer.resize(420,340); viewer.show()
+    assert wait_until(lambda:viewer._ready,20)
+    viewer.add_object("p",pdb,"pdb","protein")
+    assert wait_until(lambda:_probe(viewer,'JSON.stringify(Object.keys(objects).length)')==1,10)
+    viewer.show_box((0,0,0),(10,10,10),"ok")
+    try:
+        yield viewer
+    finally:
+        viewer.close()
+
+
+@pytest.mark.parametrize('scheme',['spectrum','chain','residue','secondary structure','element'])
+def test_a_multicoloured_protein_gets_a_white_box(loaded_viewer,scheme):
+    """No single hue reads across a rainbow or a chain map; white does."""
+    loaded_viewer.set_color_scheme("p",scheme)
+    assert _probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#ffffff'
+
+
+def test_a_white_protein_gets_a_coloured_box(loaded_viewer):
+    """White on white would vanish, which is the whole point of choosing by contrast."""
+    loaded_viewer.page().runJavaScript("setCustomColor('p','#f2f2f2');")
+    assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(proteinReadsWhite())') is True,10)
+    assert _probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#2ecc71'
+
+
+def test_a_dark_protein_keeps_the_white_box(loaded_viewer):
+    loaded_viewer.page().runJavaScript("setCustomColor('p','#102030');")
+    assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(proteinReadsWhite())') is False,10)
+    assert _probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#ffffff'
+
+
+def test_the_light_theme_never_draws_a_white_box(loaded_viewer):
+    """A white box on the light theme's white page would be invisible."""
+    loaded_viewer.set_background(False)
+    assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#2ecc71',10)
+    loaded_viewer.set_background(True)
+    assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#ffffff',10)
+
+
+def test_changing_the_colour_scheme_recolours_a_box_already_on_screen(loaded_viewer):
+    """The box is redrawn underneath the user, not left in the old colour until next time."""
+    loaded_viewer.page().runJavaScript("setCustomColor('p','#f2f2f2');")
+    assert wait_until(
+        lambda:_probe(loaded_viewer,'JSON.stringify(boxShapes.length>0 && boxState!==null)') is True,10)
+    assert _probe(loaded_viewer,'JSON.stringify(boxState.status)')=='ok'
+    loaded_viewer.set_color_scheme("p","spectrum")
+    assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#ffffff',10)
+    assert _probe(loaded_viewer,'JSON.stringify(boxShapes.length)')==13, 'still one body and twelve edges'
+
+
+def test_clearing_the_box_forgets_it(loaded_viewer):
+    loaded_viewer.clear_box()
+    assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(boxState===null)') is True,10)
+    loaded_viewer.set_color_scheme("p","spectrum")   # must not resurrect it
+    assert _probe(loaded_viewer,'JSON.stringify(boxShapes.length)')==0
+
+
+def test_an_alert_box_keeps_its_colour_over_any_protein(loaded_viewer):
+    """Contrast must never mute a warning: those colours say the box itself is wrong."""
+    loaded_viewer.set_color_scheme("p","spectrum")
+    for status,color in (("warning","#f39c12"),("error","#e74c3c")):
+        loaded_viewer.show_box((0,0,0),(10,10,10),status)
+        assert wait_until(
+            lambda c=color:_probe(loaded_viewer,'JSON.stringify(boxShapes.length)')==13,10)
+        got=_probe(loaded_viewer,
+                   "JSON.stringify((() => { const seen=[]; const add=viewer.addCylinder;"
+                   "viewer.addCylinder=function(s){seen.push(s.color);return add.call(this,s);};"
+                   f"try {{ showBox([0,0,0],[10,10,10],{json.dumps(status)}); }}"
+                   "finally { viewer.addCylinder=add; }"
+                   "return [...new Set(seen)]; })())")
+        assert got==[color]
+
+
+def test_a_white_box_is_filled_more_heavily_than_a_coloured_one(loaded_viewer):
+    """White at the opacity a saturated hue needs is invisible on a dark page."""
+    loaded_viewer.set_color_scheme("p","spectrum")
+    opacities=_probe(loaded_viewer,
+        "JSON.stringify((() => { const seen=[]; const add=viewer.addBox;"
+        "viewer.addBox=function(s){seen.push([s.color,s.opacity]);return add.call(this,s);};"
+        "try { showBox([0,0,0],[10,10,10],'ok'); showBox([0,0,0],[10,10,10],'error'); }"
+        "finally { viewer.addBox=add; } return seen; })())")
+    white=[o for c,o in opacities if c=='#ffffff']
+    other=[o for c,o in opacities if c!='#ffffff']
+    assert white and other and white[0]>other[0]
+    assert white[0]<0.5, 'still see-through, not a solid block'

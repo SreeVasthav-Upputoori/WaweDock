@@ -22,6 +22,8 @@ const viewer = $3Dmol.createViewer(document.getElementById("v"),
 const objects = {};          // name -> {model, kind, rep, color, visible, surf}
 let aroundSel = [];          // residue-selection styles in effect
 let boxShapes = [];
+//: The box now shown, so it can be redrawn when the protein's colouring changes.
+let boxState = null;
 let pharmShapes = [];
 let contactShapes = [];
 let cavityShapes = [];
@@ -266,9 +268,9 @@ function removeObject(name) {
   if (hadSelection) { delete selection[name]; if (typeof reapplySelectionHighlights === "function") reapplySelectionHighlights(); if (typeof emitSelection === "function") emitSelection(); }
   viewer.render();
 }
-function setVisible(name, v) { const o = objects[name]; if (!o) return; o.visible = v; if (v) applyStyle(name); else { applyVisibility(name); refreshObjectLabels(name); viewer.render(); } refreshHealthIssues(); if (typeof reapplySelectionHighlights === "function") reapplySelectionHighlights(); }
+function setVisible(name, v) { const o = objects[name]; if (!o) return; o.visible = v; if (v) applyStyle(name); else { applyVisibility(name); refreshObjectLabels(name); viewer.render(); } refreshHealthIssues(); refreshBoxColor(); if (typeof reapplySelectionHighlights === "function") reapplySelectionHighlights(); }
 function setRepresentation(name, rep) { const o = objects[name]; if (!o) return; o.rep = rep; applyStyle(name); }
-function setColorScheme(name, c) { const o = objects[name]; if (!o) return; o.color = c; o.customColor = null; applyStyle(name); }
+function setColorScheme(name, c) { const o = objects[name]; if (!o) return; o.color = c; o.customColor = null; applyStyle(name); refreshBoxColor(); }
 function zoomTo(name) { if (name && objects[name]) viewer.zoomTo({model: objects[name].model.getID()}); else viewer.zoomTo(); viewer.render(); }
 function zoomToObjects(names) {
   const models = names.filter(name=>objects[name] && objects[name].visible).map(name=>objects[name].model.getID());
@@ -281,12 +283,13 @@ function setBackgroundColor(color) {
   document.documentElement.style.backgroundColor = color;
   document.body.style.backgroundColor = color;
   viewer.setBackgroundColor(color);
+  refreshBoxColor();    // white vanishes on the light theme's white page
   emit("background", color);
   requestViewportSync();
 }
 function setCustomColor(name, color) {
   const o = objects[name]; if (!o) return;
-  o.customColor = color; applyStyle(name);
+  o.customColor = color; applyStyle(name); refreshBoxColor();
 }
 function setLigandColor(name, color, carbonOnly = true) {
   const o = objects[name]; if (!o) return;
@@ -417,10 +420,66 @@ function boxEdgeRadius(s) {
   const shortest = Math.min(Math.abs(s[0]), Math.abs(s[1]), Math.abs(s[2])) || 10;
   return Math.max(0.07, Math.min(0.15, shortest / 220));
 }
+//: The colour schemes that paint a protein in many colours at once. White is the only
+//: edge colour that stays legible across all of them; a single colour never is.
+const MULTICOLOUR_SCHEMES = ["spectrum", "chain", "residue", "secondary structure", "element"];
+//: What the box falls back to where white would disappear: on a white protein, or on the
+//: light theme's white background.
+const BOX_ON_LIGHT = "#2ecc71";
+
+// Perceived lightness of a colour, 0 for black and 1 for white. Accepts "#rgb", "#rrggbb"
+// and the packed integers 3Dmol also uses.
+function luminanceOf(color) {
+  let r, g, b;
+  if (typeof color === "number") { r = (color >> 16) & 255; g = (color >> 8) & 255; b = color & 255; }
+  else {
+    let hex = String(color || "").trim().replace(/^#/, "");
+    if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    if (!/^[0-9a-fA-F]{6}$/.test(hex)) return 0.5;   // unknown: neither light nor dark
+    r = parseInt(hex.slice(0, 2), 16); g = parseInt(hex.slice(2, 4), 16); b = parseInt(hex.slice(4, 6), 16);
+  }
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+// Whether every visible protein is painted one near-white colour, which is the one case
+// where a white box would vanish into the structure it is meant to frame.
+function proteinReadsWhite() {
+  const proteins = Object.keys(objects).map(n => objects[n]).filter(o => o.kind === "protein" && o.visible);
+  if (!proteins.length) return false;
+  return proteins.every(o => {
+    const solid = o.customColor || (MULTICOLOUR_SCHEMES.indexOf(o.color) === -1 ? o.carbon : null);
+    return solid != null && luminanceOf(solid) > 0.75;
+  });
+}
+
+// The colour an "ok" box is drawn in. White against a rainbow, a chain map, or any dark or
+// strongly coloured protein, because nothing else reads across all of those at once; green
+// where white would be lost, which is a white protein or the light theme's white page.
+function boxBaseColor() {
+  if (luminanceOf(backgroundColor) > 0.5) return BOX_ON_LIGHT;
+  return proteinReadsWhite() ? BOX_ON_LIGHT : "#ffffff";
+}
+
+// Redraw the box in the colour that now contrasts, after the protein or the page changed
+// underneath it. Does nothing when no box is shown.
+function refreshBoxColor() {
+  if (!boxState) return;
+  const state = boxState;
+  showBox(state.center, state.size, state.status);
+}
+
 function showBox(c, s, status = "ok") {
   clearBox();
-  const color = status === "error" ? "#e74c3c" : status === "warning" ? "#f39c12" : "#2ecc71";
-  boxShapes.push(viewer.addBox({center: {x: c[0], y: c[1], z: c[2]}, dimensions: {w: s[0], h: s[1], d: s[2]}, color: color, opacity: 0.12}));
+  // Kept so the box can be recoloured when the protein's colouring changes beneath it.
+  boxState = {center: [c[0], c[1], c[2]], size: [s[0], s[1], s[2]], status: status};
+  // A warning or an error keeps its own colour whatever the protein looks like: those are
+  // alerts about the box itself, and contrast must not be allowed to mute them.
+  const color = status === "error" ? "#e74c3c" : status === "warning" ? "#f39c12" : boxBaseColor();
+  // White needs more alpha than a saturated hue to register at all: at 0.12 on a dark page
+  // it is invisible, where green or red at the same value already read clearly. The higher
+  // figure is still see-through, so the pocket inside stays legible.
+  const fill = color === "#ffffff" ? 0.26 : 0.12;
+  boxShapes.push(viewer.addBox({center: {x: c[0], y: c[1], z: c[2]}, dimensions: {w: s[0], h: s[1], d: s[2]}, color: color, opacity: fill}));
   // The edges are cylinders, not a wireframe: WebGL ignores any line width above one
   // pixel, so a wireframe box stays a hairline however large the box is and disappears
   // into a crowded pocket. Cylinders are real geometry and thicken with the box.
@@ -439,7 +498,7 @@ function showBox(c, s, status = "ok") {
   }
   viewer.render();
 }
-function clearBox() { boxShapes.forEach(b => viewer.removeShape(b)); boxShapes = []; viewer.render(); }
+function clearBox() { boxShapes.forEach(b => viewer.removeShape(b)); boxShapes = []; boxState = null; viewer.render(); }
 
 // -------- grid cavity estimate: an approximate transparent sphere per detected component
 function showCavity(cavities) {
