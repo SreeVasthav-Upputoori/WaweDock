@@ -338,6 +338,26 @@ def test_context_event_opens_native_menu_and_hydrogens_stay_hidden(live_window, 
     })()""")
 
 
+def test_ions_are_their_own_component_and_can_be_switched_off(live_window):
+    """A bound calcium sits in the pocket as a bright sphere; the user has to be able to
+    hide it without also hiding the ligands it is nothing to do with."""
+    w = live_window
+    w.controller.load_structure(DATA / "3PTB.pdb")
+    assert wait_until(lambda: bool(js(w.viewer, "objects['3PTB'] && objects['3PTB'].editable")), 10)
+    assert js(w.viewer, "objects['3PTB'].components.ions") is True, 'shown by default'
+    assert js(w.viewer, "objects['3PTB'].model.selectedAtoms({elem:'Ca'}).length") == 1
+    assert js(w.viewer, """(() => {
+      setComponentVisible('3PTB','ions',false);
+      const m = objects['3PTB'].model;
+      return m.selectedAtoms({elem:'Ca'}).every(a=>!Object.keys(a.style).length);
+    })()""")
+    assert js(w.viewer, """(() => {
+      setComponentVisible('3PTB','ions',true);
+      const m = objects['3PTB'].model;
+      return m.selectedAtoms({elem:'Ca'}).every(a=>!!a.style.sphere);
+    })()""")
+
+
 def test_results_workspace_displays_selected_pose_and_keeps_viewer_state(live_window):
     from test_results_workspace import sample_outcomes
     w = live_window

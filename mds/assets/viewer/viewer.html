@@ -224,7 +224,7 @@ function addObject(name, data, fmt, kind, identities, preserveView, preserveStyl
   const rep = kind === "protein" ? "cartoon" : "sticks";
   objects[name] = {model: model, kind: kind, rep: rep, color: kind === "protein" ? "spectrum" : "element",
                    visible: true, carbon: carbon, surf: undefined, editable: false,
-                   components: {hydrogens: true, waters: true, ligands: true}, labels: labelsOn, objectLabels: []};
+                   components: {hydrogens: true, waters: true, ligands: true, ions: true}, labels: labelsOn, objectLabels: []};
   let low = Infinity, high = -Infinity;
   model.selectedAtoms({}).forEach(a => {
     if ((kind !== "protein" || !a.hetflag) && Number.isFinite(a.resi)) {
@@ -307,6 +307,9 @@ function componentVisible(o, a) {
   if (!o.components.hydrogens && ["H", "D"].includes(a.elem)) return false;
   if (!o.components.waters && WATERS.includes(a.resn)) return false;
   if (!o.components.ligands && a.hetflag && !WATERS.includes(a.resn) && !METALS.includes(a.elem)) return false;
+  // Metal ions are their own component: they are part of the structure, not of its ligands,
+  // and a bound calcium or zinc is often the last thing a user wants in the way of a pocket.
+  if (!o.components.ions && a.hetflag && METALS.includes(a.elem)) return false;
   return true;
 }
 function applyComponentVisibility(o) {

@@ -67,6 +67,14 @@ def test_representation_color_visibility_and_components(viewer):
                             ("visible", "protein", False), ("visible", "pose", True)]
 
 
+def test_ions_have_their_own_toggle(viewer):
+    """Metal ions are not ligands: hiding one must not take the ligands with it."""
+    menu = build_context_menu(viewer, state(components=dict(hydrogens=True, waters=True,
+                                                            ligands=True, ions=True)))
+    find(menu, "Show Ions").trigger()
+    assert viewer.calls == [("setComponentVisible", "protein", "ions", False)]
+
+
 def test_selection_operations_and_read_only_target(viewer):
     edits = []
     viewer.edit_requested.connect(edits.append)

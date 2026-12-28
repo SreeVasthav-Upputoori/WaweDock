@@ -84,7 +84,8 @@ def build_context_menu(viewer, state: dict) -> QMenu:
                 action.setToolTip("Keep this ligand visible while browsing docking poses. "
                                   "Its coordinates are not changed.")
         operations = menu.addMenu("Molecular Operations")
-        for label, value in (("Hydrogens", "hydrogens"), ("Waters", "waters"), ("Ligands", "ligands")):
+        for label, value in (("Hydrogens", "hydrogens"), ("Waters", "waters"),
+                             ("Ligands", "ligands"), ("Ions", "ions")):
             choice(operations, "Show " + label, state.get("components", {}).get(value, True),
                    lambda on, v=value: viewer._call("setComponentVisible", name, v, on))
         choice(operations, "Show Labels", state.get("labels", False),
