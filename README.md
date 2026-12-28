@@ -208,6 +208,10 @@ UI colour scheme is unchanged.
 ## Typical workflow
 
 1. **File ▸ Fetch from PDB** (e.g. `1HSG`) or **Open Structure** (PDB/mmCIF, or drag-and-drop).
+   Entries too large for the fixed-width PDB format are released as mmCIF only, and the RCSB
+   answers 404 for their `.pdb`. Those are downloaded as mmCIF and converted here, with no
+   question asked and a window reporting each step; if the format genuinely cannot hold the
+   entry, the mmCIF is loaded as it is.
 2. **Docking Setup ▸ 1 Receptor ▸ Prepare Receptor** — waters removed, metals kept, missing atoms
    rebuilt, protonation at pH 7.4 (PDB2PQR/PROPKA), PDBQT built (Meeko). Every decision is listed in
    the *Preparation Report* tab.

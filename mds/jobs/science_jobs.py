@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,33 +20,143 @@ from mds.chem.workflow import DockingParameters, LigandOutcome, run_docking
 from mds.chem.box import DockingBox
 from mds.engines import VinaEngine
 from mds.engines.base import DockingCancelled
-from mds.jobs.runner import Job, JobContext
+from mds.jobs.runner import UNKNOWN_PROGRESS, Job, JobCancelled, JobContext
+
+
+@dataclass(frozen=True)
+class FetchedStructure:
+    """What a fetch produced, and what the user has to be told about it."""
+
+    path: Path
+    #: What the file on disk is: "pdb" for a legacy PDB file, whether downloaded or
+    #: written here, and "mmcif" when the entry could not be expressed as one.
+    fmt: str
+    #: Whether this PDB file was written from an mmCIF download rather than downloaded.
+    converted: bool = False
+    #: A plain sentence for the user when something about the file is not what they
+    #: asked for: chains renamed, or no PDB file at all. Empty when nothing happened.
+    note: str = ""
 
 
 class FetchPdbJob(Job):
-    """Download a structure from the RCSB Protein Data Bank."""
+    """Download a structure from the RCSB Protein Data Bank.
+
+    Entries too large or too complex for the fixed-width PDB format are released as mmCIF
+    only, and ``files.rcsb.org`` answers 404 for their ``.pdb``. Rather than failing, this
+    takes the mmCIF and converts it, which is what the user wanted in the first place. The
+    conversion itself can fail where the format genuinely cannot hold the entry, and then
+    the mmCIF is kept and loaded as it is: every reader in this application accepts one.
+    """
 
     def __init__(self, pdb_id: str, dest_dir: Path) -> None:
         self.pdb_id = pdb_id.strip().upper()
         self.dest_dir = Path(dest_dir)
         self.name = f"Fetch {self.pdb_id} from RCSB PDB"
 
-    def run(self, ctx: JobContext) -> Path:
+    def run(self, ctx: JobContext) -> FetchedStructure:
         if not (len(self.pdb_id) == 4 and self.pdb_id.isalnum()):
             raise ValueError(f"'{self.pdb_id}' is not a valid 4-character PDB ID")
-        ctx.progress(10, "Contacting files.rcsb.org")
-        url = f"https://files.rcsb.org/download/{self.pdb_id}.pdb"
+        self.dest_dir.mkdir(parents=True, exist_ok=True)
+
+        ctx.progress(4, f"Looking for a legacy PDB file for {self.pdb_id}")
+        legacy = self._download("pdb", ctx, 5, 95)
+        if legacy is not None:
+            path = self.dest_dir / f"{self.pdb_id}.pdb"
+            path.write_bytes(legacy)
+            ctx.progress(100, "Downloaded")
+            return FetchedStructure(path, "pdb")
+
+        ctx.progress(6, f"The PDB has no legacy PDB file for {self.pdb_id}. Downloading mmCIF.")
+        data = self._download("cif", ctx, 8, 70)
+        if data is None:
+            raise RuntimeError(
+                f"The PDB has neither a PDB nor an mmCIF file for {self.pdb_id}. "
+                "Check the ID; obsolete entries are not served.")
+        cif = self.dest_dir / f"{self.pdb_id}.cif"
+        cif.write_bytes(data)
+
+        ctx.check_cancelled()
+        ctx.progress(74, "Converting the mmCIF file to PDB format")
+        path = self.dest_dir / f"{self.pdb_id}.pdb"
+        note = _convert_to_pdb(cif, path)
+        if note is None:
+            ctx.progress(100, "Loading the mmCIF file")
+            return FetchedStructure(
+                cif, "mmcif", note=(
+                    f"{self.pdb_id} is larger than the PDB format can hold, so it could not be "
+                    "converted. The mmCIF file has been loaded instead, which this application "
+                    "reads everywhere a PDB file is read."))
+        ctx.progress(100, "Converted to PDB")
+        return FetchedStructure(path, "pdb", converted=True, note=note)
+
+    def _download(self, extension: str, ctx: JobContext, start: float, end: float) -> bytes | None:
+        """The file's bytes, or ``None`` when the PDB does not have that format for this entry.
+
+        Read in chunks so that a 200 MB mmCIF reports progress and can be cancelled, rather
+        than freezing on one read for minutes with nothing on screen.
+        """
+        url = f"https://files.rcsb.org/download/{self.pdb_id}.{extension}"
         try:
-            with urllib.request.urlopen(url, timeout=60) as resp:  # noqa: S310 — fixed https host
-                data = resp.read()
+            with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 - fixed host
+                total = int(response.headers.get("Content-Length") or 0)
+                chunks, seen = [], 0
+                while True:
+                    ctx.check_cancelled()
+                    chunk = response.read(1 << 18)
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    seen += len(chunk)
+                    if total:
+                        ctx.progress(start + (end - start) * seen / total,
+                                     f"Downloading {self.pdb_id}.{extension} "
+                                     f"({seen / 1e6:.1f} of {total / 1e6:.1f} MB)")
+                    else:
+                        # files.rcsb.org sends every file chunked, with no Content-Length,
+                        # so this is the path that actually runs. A bar parked at one number
+                        # for a 200 MB download reads as a stuck job; an indeterminate one
+                        # does not, and the megabyte count carries the real news.
+                        ctx.progress(UNKNOWN_PROGRESS,
+                                     f"Downloading {self.pdb_id}.{extension} "
+                                     f"({seen / 1e6:.1f} MB)")
+                return b"".join(chunks)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise RuntimeError(f"Download failed for {self.pdb_id}: {exc}") from exc
+        except JobCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(f"Download failed for {self.pdb_id}: {exc}") from exc
-        ctx.check_cancelled()
-        self.dest_dir.mkdir(parents=True, exist_ok=True)
-        path = self.dest_dir / f"{self.pdb_id}.pdb"
-        path.write_bytes(data)
-        ctx.progress(100, "Downloaded")
-        return path
+
+
+def _convert_to_pdb(cif: Path, out: Path) -> str | None:
+    """Write ``cif`` out as a PDB file, or return ``None`` if the format cannot hold it.
+
+    The PDB format has one character for a chain name and five digits for an atom serial,
+    and an entry released as mmCIF only is usually one that breaks one of those. Long chain
+    names can be worked around by renaming them, which is worth doing because the structure
+    is otherwise intact, but the user has to be told: the names they will see in residue
+    labels are then not the names in the paper. Nothing else is worked around.
+    """
+    import gemmi
+
+    structure = gemmi.read_structure(str(cif))
+    structure.setup_entities()
+    try:
+        structure.write_pdb(str(out))
+        return ""
+    except Exception:  # noqa: BLE001 - gemmi raises RuntimeError with the reason in its text
+        out.unlink(missing_ok=True)
+    try:
+        structure.shorten_chain_names()
+        structure.write_pdb(str(out))
+    except Exception:  # noqa: BLE001 - the entry genuinely does not fit the format
+        out.unlink(missing_ok=True)
+        return None
+    return ("Chain names in this entry are longer than the PDB format allows, so they were "
+            "renamed during conversion. Residue labels here will not match the chain names "
+            "in the PDB entry or in a paper quoting it.")
 
 
 class ContactsJob(Job):

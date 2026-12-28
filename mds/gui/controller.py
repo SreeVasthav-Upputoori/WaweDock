@@ -50,6 +50,8 @@ class Controller(QObject):
     chemistry_changed = Signal(object)
     project_changed = Signal()
     structure_loaded = Signal(str, str)         # object name, path
+    fetch_started = Signal(int, str)            # job id, PDB ID: the window follows the job
+    fetch_note = Signal(str, str)               # PDB ID, what had to be done to the entry
     structure_edited = Signal(str, str)         # object name, path (after delete/keep-only)
     hetero_found = Signal(list)                 # list[HeteroResidue]
     selection_changed = Signal(dict, str)       # detail, summary
@@ -316,10 +318,28 @@ class Controller(QObject):
         self.structure_loaded.emit(path.stem, str(copy))
         self.message.emit(f"Loaded {path.name}")
 
-    def fetch_pdb(self, pdb_id: str) -> None:
+    def fetch_pdb(self, pdb_id: str) -> int:
+        """Download an entry and load it, converting it from mmCIF first if it has to be.
+
+        Returns the job id, so a window can follow this one job rather than every job.
+        """
         project = self.ensure_project()
-        self._submit(FetchPdbJob(pdb_id, project.root / "originals"),
-                     lambda p: self.load_structure(p))  # type: ignore[arg-type]
+        job_id = self._submit(FetchPdbJob(pdb_id, project.root / "originals"), self._fetched)
+        self.fetch_started.emit(job_id, pdb_id.strip().upper())
+        return job_id
+
+    def _fetched(self, result) -> None:
+        """Load what the fetch produced, and say so when it is not what was asked for.
+
+        The note is raised before the structure loads, not after: by then the viewer has the
+        structure in it and a message about chain names reads as being about something else.
+        """
+        if getattr(result, "note", ""):
+            self.fetch_note.emit(result.path.stem.upper(), result.note)
+        elif getattr(result, "converted", False):
+            self.message.emit(f"{result.path.stem.upper()} was released as mmCIF only and has "
+                              f"been converted to PDB format.")
+        self.load_structure(result.path)
 
     # -------------------------------------------------------------- receptor
     def inspect_receptor(self, options: ReceptorOptions) -> None:

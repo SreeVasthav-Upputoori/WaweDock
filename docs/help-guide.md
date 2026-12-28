@@ -80,7 +80,9 @@ application at supported actions.
 Use any one of these methods:
 
 1. **File > Open Structure**, then choose a PDB or mmCIF file.
-2. **File > Fetch from PDB**, enter a PDB ID such as `3PTB`, and confirm.
+2. **File > Fetch from PDB**, enter a PDB ID such as `3PTB`, and confirm. A window
+   reports the download. Large entries have no legacy PDB file at the RCSB; those are
+   fetched as mmCIF and converted to PDB automatically, which the same window shows.
 3. Drag a PDB or mmCIF file into the WaweDock window.
 
 After loading, the protein appears in the central viewer and under **Proteins**

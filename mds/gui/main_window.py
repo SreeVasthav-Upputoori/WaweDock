@@ -713,6 +713,8 @@ class MainWindow(QMainWindow):
         self.job_runner.job_progress.connect(lambda _i, pct, _m: self.status.set_progress(pct))
         c.message.connect(lambda m: self.status.showMessage(m, 8000))
         c.error.connect(self._show_error)
+        c.fetch_started.connect(self._watch_fetch)
+        c.fetch_note.connect(self._show_fetch_note)
         c.project_changed.connect(self._update_title)
         c.project_changed.connect(self._update_brand_project)
         c.project_changed.connect(self._remember_current_project)
@@ -1252,6 +1254,25 @@ class MainWindow(QMainWindow):
         pdb_id, ok = QInputDialog.getText(self, "Fetch from RCSB PDB", "4-character PDB ID (e.g. 1HSG):")
         if ok and pdb_id.strip():
             self.controller.fetch_pdb(pdb_id)
+
+    def _watch_fetch(self, job_id: int, pdb_id: str) -> None:
+        """Put a window on screen for the fetch, which is several steps and can be slow.
+
+        An entry with no legacy PDB file turns into an mmCIF download, which can be hundreds
+        of megabytes, and then a conversion. None of that needs the user's permission, but
+        all of it needs to be visible: without this the application looks hung.
+        """
+        from mds.gui.progress import JobProgressDialog
+        dialog = JobProgressDialog(self.controller.runner, job_id,
+                                   f"Fetching {pdb_id} from the RCSB PDB", self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.say("Entries too large for the PDB format are released as mmCIF only. "
+                   "Those are downloaded and converted here, with no further action needed.")
+        dialog.show()
+
+    def _show_fetch_note(self, pdb_id: str, note: str) -> None:
+        """Tell the user what the conversion had to do. Not a question: it has been done."""
+        QMessageBox.information(self, f"{pdb_id} converted from mmCIF", note)
 
     def _new_project(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Choose an empty folder for the new project", self._start_dir())
