@@ -489,7 +489,7 @@ Logo source: `tools/make_logo.py`.
 ## Third-party components
 
 AutoDock Vina (Apache-2.0), RDKit (BSD-3), Meeko (LGPL-2.1), Gemmi (MPL-2.0), PDB2PQR (BSD-3),
-PROPKA (LGPL-2.1), ProLIF (Apache-2.0), 3Dmol.js (BSD-3), vis-network (Apache-2.0/MIT),
+PROPKA (LGPL-2.1), ProLIF (Apache-2.0), 3Dmol.js (BSD-3),
 PySide6/Qt (LGPL-3), CCP4 monomer library (LGPL-3).
 
 **Licensing note:** Open Babel and PLIP (both GPL-2.0) are the only optional dependencies that
