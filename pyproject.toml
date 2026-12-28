@@ -25,6 +25,13 @@ repair = ["pdbfixer==1.12.0", "openmm>=8.2,<9", "biopython>=1.85,<2"]
 # GPL-bound. Without it, interaction analysis reports a clear "not installed" error instead
 # of silently failing or being faked.
 interactions = ["rdkit", "meeko>=0.7", "prolif", "openbabel-wheel"]
+# PLIP is GPL-2.0, as is the Open Babel it profiles with. It is the preferred interaction
+# backend when present (mds/chem/plip_backend.py): it protonates the complex itself and is the
+# only backend here that reports water bridges. Kept OPTIONAL and separately installed for the
+# same licence reason as Open Babel, and excluded from the distributed .exe in wawedock.spec.
+# Note the PyPI "openbabel" that plip declares is a different distribution from
+# "openbabel-wheel"; installing plip with --no-deps alongside openbabel-wheel avoids the clash.
+plip = ["rdkit", "meeko>=0.7", "plip", "lxml", "openbabel-wheel"]
 # Scientific stacks are added phase by phase, only once each is tested:
 #   Phase 2: viewer backend      Phase 4: gemmi, biopython
 #   Phase 5: rdkit, meeko        Phase 8: prolif / plip, pandas

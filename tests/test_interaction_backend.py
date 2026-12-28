@@ -1,10 +1,10 @@
-"""Which backend classifies interactions, and what the weaker one still gets right.
+"""Which backend classifies interactions, and what the weakest one still gets right.
 
-ProLIF needs Open Babel, which is GPL-2.0 and so cannot be bundled in the packaged
-application. Everything built on classified contacts (the Interactions screen, the
-pharmacophore, PoseLab's interaction axis) therefore falls back to the distance-based
-classification in :mod:`mds.chem.contacts`. These tests pin the fallback down: that it
-is chosen only when ProLIF is absent, that it says so in the result, and that it gets
+PLIP and ProLIF both need Open Babel, which is GPL-2.0 and so cannot be bundled in the
+packaged application. Everything built on classified contacts (the Interactions screen,
+the pharmacophore, PoseLab's interaction axis) therefore falls back to the distance-based
+classification in :mod:`mds.chem.contacts`. These tests pin down which backend is picked
+and in what order, that a result says which one produced it, and that the fallback gets
 hydrogen-bond direction right, which is the one thing a pharmacophore cannot be wrong
 about.
 """
@@ -18,7 +18,7 @@ Chem = pytest.importorskip("rdkit.Chem", reason="Requires the optional RDKit bac
                            exc_type=ImportError)
 from rdkit.Chem import AllChem
 
-from mds.chem import interactions
+from mds.chem import interactions, plip_backend
 from mds.chem.contacts import DISTANCE_CAVEAT
 from mds.chem.pharmacophore import derive
 
@@ -62,8 +62,16 @@ def benzamidine_site(tmp_path):
     return pdb, pose
 
 
+def _only(monkeypatch, *names: str) -> None:
+    """Pretend only these backends are installed, whatever this machine actually has."""
+    monkeypatch.setattr(interactions, "prolif_available", lambda: "prolif" in names)
+    monkeypatch.setattr(plip_backend, "plip_available", lambda: "plip" in names)
+    monkeypatch.setattr(interactions, "_preferred", "auto", raising=False)
+
+
 def _without_prolif(monkeypatch):
-    monkeypatch.setattr(interactions, "prolif_available", lambda: False)
+    """No GPL backend at all, which is the packaged application's situation."""
+    _only(monkeypatch, "distance")
 
 
 # --------------------------------------------------------------- which backend
@@ -87,7 +95,7 @@ def test_without_open_babel_the_distance_backend_classifies_the_pose(monkeypatch
 def test_with_open_babel_prolif_classifies_the_pose_and_its_model_is_cached(monkeypatch,
                                                                            benzamidine_site):
     pdb, pose = benzamidine_site
-    monkeypatch.setattr(interactions, "prolif_available", lambda: True)
+    _only(monkeypatch, "prolif")
     monkeypatch.setattr(interactions, "protein_to_rdkit", lambda path: f"model of {path.name}")
     seen = {}
 
@@ -106,7 +114,7 @@ def test_with_open_babel_prolif_classifies_the_pose_and_its_model_is_cached(monk
 
 def test_a_cached_protein_model_is_reused_rather_than_rebuilt(monkeypatch, benzamidine_site):
     pdb, pose = benzamidine_site
-    monkeypatch.setattr(interactions, "prolif_available", lambda: True)
+    _only(monkeypatch, "prolif")
     monkeypatch.setattr(interactions, "protein_to_rdkit",
                         lambda path: pytest.fail("the cached model should have been used"))
     monkeypatch.setattr(interactions, "compute_interactions",

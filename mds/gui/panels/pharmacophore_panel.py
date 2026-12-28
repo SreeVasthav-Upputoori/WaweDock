@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QHBoxL
                                QLabel, QPushButton, QSplitter, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
-from mds.chem.interactions import prolif_available
+from mds.chem.interactions import BACKEND_NAMES, resolve_backend
 from mds.chem.pharmacophore import CAVEAT, Pharmacophore, derive
 from mds.gui.panels.common import CaveatBar, ElidedLabel
 
@@ -30,10 +30,10 @@ class PharmacophorePanel(QWidget):
     """Turns the selected pose's classified interactions into a reusable 3D query.
 
     Deriving needs classified interactions, so it uses whichever backend the Interactions tab
-    uses: ProLIF where Open Babel is installed, and the bundled distance-based classification
-    otherwise. The distance backend over-reports, so the panel says which one produced the
-    features rather than letting the two look alike. Matching other poses afterwards needs
-    neither backend.
+    uses: PLIP or ProLIF where either is installed, and the bundled distance-based
+    classification otherwise. The distance backend over-reports, so the panel says which one
+    produced the features rather than letting them all look alike. Matching other poses
+    afterwards needs no backend at all.
     """
 
     display_requested = Signal(object, bool)     # Pharmacophore | None, show
@@ -49,10 +49,10 @@ class PharmacophorePanel(QWidget):
         self._match_rows: list[tuple[object, int]] = []
 
         self.derive_btn = QPushButton("Derive from selected pose")
-        self._prolif = prolif_available()
+        self._backend = resolve_backend()
         self.derive_btn.setToolTip(
             "Build a pharmacophore from this pose's classified interactions. Runs the "
-            f"{'ProLIF' if self._prolif else 'distance-based'} analysis first if it has not "
+            f"{BACKEND_NAMES[self._backend]} analysis first if it has not "
             "been run yet.")
         self.derive_btn.clicked.connect(self._derive)
         self.score_btn = QPushButton("Score all poses")
@@ -148,7 +148,7 @@ class PharmacophorePanel(QWidget):
             return
         self._await_interactions = True
         self.status.setText("Classifying interactions for this pose "
-                            f"({'ProLIF' if self._prolif else 'distance-based'})…")
+                            f"({BACKEND_NAMES[self._backend]})…")
         # interactions_ready arrives for every analysis; _await_interactions marks ours.
         self.c.analyze_interactions(*self._current)
 
@@ -157,7 +157,7 @@ class PharmacophorePanel(QWidget):
             return
         self._await_interactions = False
         pose = outcome.poses[pose_index]
-        backend = "ProLIF" if getattr(result, "backend", "prolif") == "prolif" else "distance-based"
+        backend = BACKEND_NAMES.get(getattr(result, "backend", "prolif"), "unknown")
         source = (f"{outcome.name} pose #{pose.rank} ({pose.score:.2f} kcal/mol, predicted; "
                   f"{backend} interactions)")
         try:

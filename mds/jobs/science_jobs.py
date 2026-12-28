@@ -9,7 +9,8 @@ from pathlib import Path
 
 
 from mds.chem.ligand import LigandEntry, PreparedLigand, prepare_ligand
-from mds.chem.interactions import InteractionResult, classify, prolif_available
+from mds.chem.interactions import (BACKEND_NAMES, InteractionResult, classify, prolif_available,
+                                  resolve_backend)
 from mds.chem.receptor import (HeteroResidue, ReceptorOptions, ReceptorResult, inspect_receptor,
                                prepare_receptor)
 from mds.chem.report import PreparationError, Report
@@ -224,14 +225,15 @@ class InteractionJob(Job):
 
     def __init__(self, receptor_pdb: Path, pose, *, cached_protein=None) -> None:
         self.receptor_pdb, self.pose, self.cached_protein = Path(receptor_pdb), pose, cached_protein
-        self.name = ("Interaction analysis (ProLIF)" if prolif_available()
-                     else "Interaction analysis (distance-based)")
+        self.backend = resolve_backend()
+        self.name = f"Interaction analysis ({BACKEND_NAMES[self.backend]})"
 
     def run(self, ctx: JobContext) -> tuple[object, InteractionResult]:
-        ctx.progress(10, "Building protein model")
+        if self.backend == "prolif":
+            ctx.progress(10, "Building protein model")
         ctx.progress(50, "Classifying contacts")
         protein, result = classify(self.receptor_pdb, self.pose,
-                                   protein_rdkit=self.cached_protein)
+                                   protein_rdkit=self.cached_protein, backend=self.backend)
         ctx.progress(100, "Interaction analysis complete")
         return protein, result
 
@@ -306,15 +308,21 @@ class PoseConsistencyJob(Job):
         options, protein, reference_contacts = self.options, self.cached_protein, None
         disabled = ""
         classified = False
+        # Pinned for the whole job: every pose must be measured against the reference by the
+        # same rules, and a backend that changed halfway through would make the fingerprint
+        # axis meaningless. PLIP reads the receptor file itself, so where there is no file but
+        # a ProLIF model was cached, ProLIF is the only backend that can still run.
+        backend = resolve_backend()
+        if self.receptor_pdb is None and protein is not None and prolif_available():
+            backend = "prolif"
         if options.interactions:
             try:
-                if self.receptor_pdb is None and not (protein is not None
-                                                      and prolif_available()):
+                if self.receptor_pdb is None and backend != "prolif":
                     raise PreparationError("No prepared receptor, so interactions could not "
                                            "be classified.")
                 ctx.progress(12, f"Classifying interactions for {self.reference_label}")
                 built, reference = classify(self.receptor_pdb, self.reference, diagram=False,
-                                            protein_rdkit=protein)
+                                            protein_rdkit=protein, backend=backend)
                 protein = built if built is not None else protein
                 reference_contacts = reference.contacts
                 classified = True
@@ -333,7 +341,7 @@ class PoseConsistencyJob(Job):
             pose_contacts = None
             if options.interactions and classified:
                 pose_contacts = classify(self.receptor_pdb, mol, diagram=False,
-                                         protein_rdkit=protein)[1].contacts
+                                         protein_rdkit=protein, backend=backend)[1].contacts
             outcome = compare(self.reference, mol, label, options=options,
                               reference_contacts=reference_contacts,
                               pose_contacts=pose_contacts)

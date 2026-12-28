@@ -658,11 +658,12 @@ class Controller(QObject):
     def analyze_interactions(self, outcome: LigandOutcome, pose_index: int) -> None:
         """Classified interactions, and a 2D diagram where possible, for one pose.
 
-        Runs in the background through whichever backend is available: ProLIF where Open
-        Babel is installed, and the bundled distance-based classification otherwise. The
-        receptor's one-time RDKit rebuild (Open Babel bond perception) is cached across
-        calls for the same prepared receptor, so later poses analyse in well under a
-        second; the distance backend caches the parsed atoms instead and needs no model.
+        Runs in the background through the backend chosen in Analyse > Interaction Backend,
+        or the best one installed: PLIP, then ProLIF, then the bundled distance-based
+        classification. Each caches the expensive part of reading the receptor, so later
+        poses of the same receptor analyse in well under a second: ProLIF its one-time RDKit
+        rebuild (Open Babel bond perception), PLIP the rewritten complex, and the distance
+        backend the parsed atoms. Only ProLIF produces the 2D diagram.
         """
         if not self._require_chemistry(): return
         if self.receptor is None:

@@ -11,9 +11,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QHBoxL
                                QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit, QToolButton,
                                QVBoxLayout, QWidget)
 
-from mds.chem.contacts import CAVEAT, DISTANCE_CAVEAT
-from mds.chem.interactions import CAVEAT as INTERACTION_CAVEAT
-from mds.chem.interactions import prolif_available
+from mds.chem.contacts import CAVEAT
+from mds.chem.interactions import BACKEND_NAMES, backend_caveat, resolve_backend
 from mds.chem.interactions import INTERACTION_COLORS, InteractionResult
 from mds.chem.workflow import LigandOutcome, SCORE_DISCLAIMER
 from mds.core.paths import assets_dir
@@ -78,6 +77,21 @@ class InteractionTypeBar(QWidget):
         self.set_kinds([])
 
 
+#: What choosing each backend actually buys, on the button that runs it.
+BACKEND_TOOLTIPS = {
+    "plip": ("Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking, "
+             "cation-pi, salt bridges, halogen bonds, metal coordination and water bridges "
+             "using distance AND angle rules, after protonating the complex itself. "
+             "No 2D diagram: switch to ProLIF for that."),
+    "prolif": ("Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking, salt "
+               "bridges, etc. using distance AND angle rules, and is the only backend that "
+               "draws the 2D diagram."),
+    "distance": ("Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking and "
+                 "salt bridges from distances alone. Install PLIP or Open Babel for angle "
+                 "rules and protonation."),
+}
+
+
 class InteractionsPanel(QWidget):
     """What one pose touches: the classified contacts, in 3D and as a 2D diagram.
 
@@ -97,16 +111,13 @@ class InteractionsPanel(QWidget):
         self.c = controller
         self._current: tuple[LigandOutcome, int] | None = None
         self._contacts: list = []
+        #: Which backend produced the result now on screen, or None when there is none.
+        #: A result with no contacts is still a result, so this cannot be inferred from them.
+        self._result_backend: str | None = None
 
-        self._prolif = prolif_available()
-        backend = "ProLIF" if self._prolif else "distance-based"
-        self.analyse_btn = QPushButton(f"Analyse Interactions ({backend})")
-        self.analyse_btn.setToolTip(
-            "Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking, salt "
-            "bridges, etc. using distance AND angle rules."
-            if self._prolif else
-            "Classifies contacts as hydrogen bonds, hydrophobic contacts, pi-stacking and salt "
-            "bridges from distances alone. Install Open Babel to get ProLIF's angle rules.")
+        self._backend = resolve_backend()
+        self.analyse_btn = QPushButton(f"Analyse Interactions ({BACKEND_NAMES[self._backend]})")
+        self.analyse_btn.setToolTip(BACKEND_TOOLTIPS[self._backend])
         self.analyse_btn.clicked.connect(self._analyse)
         self.status = ElidedLabel("Select a pose, then click Analyse.")
 
@@ -143,6 +154,9 @@ class InteractionsPanel(QWidget):
         self._diagram_stack = QStackedWidget()
         self._placeholder = QLabel("<i>No diagram yet.</i>")
         self._placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # The backend messages run to a couple of lines; without this they are clipped at the
+        # pane's edge on any window narrower than the one they were written on.
+        self._placeholder.setWordWrap(True)
         self._diagram_stack.addWidget(self._placeholder)
         self._diagram = None   # created lazily: QtWebEngine import is somewhat heavy
 
@@ -165,7 +179,7 @@ class InteractionsPanel(QWidget):
         layout.addLayout(bar)
         layout.addWidget(self.legend)
         layout.addWidget(split, 1)
-        self.caveat = CaveatBar(INTERACTION_CAVEAT if self._prolif else DISTANCE_CAVEAT)
+        self.caveat = CaveatBar(backend_caveat(self._backend))
         layout.addWidget(self.caveat)
 
         controller.interactions_started.connect(self._started)
@@ -187,12 +201,26 @@ class InteractionsPanel(QWidget):
     def set_pose(self, outcome: LigandOutcome, pose_index: int) -> None:
         self._current = (outcome, pose_index)
         self._contacts = []
+        self._result_backend = None
+        self.caveat.setText(backend_caveat(self._backend))
         self.table.setRowCount(0)
         self.legend.clear()
         self.display_requested.emit([], False)
         self._diagram_stack.setCurrentWidget(self._placeholder)
         self._placeholder.setText("<i>No diagram yet. Click Analyse Interactions.</i>")
         self.status.setText(f"Ready to analyse {outcome.name} pose #{outcome.poses[pose_index].rank}.")
+
+    def refresh_backend(self) -> None:
+        """Re-read which backend will run, after the user has picked a different one.
+
+        Only the controls change. A result already on screen keeps the caveat of the backend
+        that produced it, because relabelling it would misdescribe the numbers in the table.
+        """
+        self._backend = resolve_backend()
+        self.analyse_btn.setText(f"Analyse Interactions ({BACKEND_NAMES[self._backend]})")
+        self.analyse_btn.setToolTip(BACKEND_TOOLTIPS[self._backend])
+        if self._result_backend is None:
+            self.caveat.setText(backend_caveat(self._backend))
 
     def _job_stopped(self, job_id: int, status: str) -> None:
         try:
@@ -212,7 +240,7 @@ class InteractionsPanel(QWidget):
     def _started(self) -> None:
         self.analyse_btn.setEnabled(False)
         self.status.setText("Analysing\u2026 (building protein model, running ProLIF)"
-                            if self._prolif else
+                            if self._backend != "distance" else
                             "Analysing\u2026 (measuring distances to the receptor)")
 
     def _ready(self, outcome: LigandOutcome, pose_index: int, result: InteractionResult) -> None:
@@ -220,7 +248,8 @@ class InteractionsPanel(QWidget):
         if self._current != (outcome, pose_index):
             return  # selection moved on while this was running; discard
         self.caveat.setText(result.caveat)
-        suffix = "" if result.backend == "prolif" else " (distance-based)"
+        self._result_backend = result.backend
+        suffix = "" if result.backend == "prolif" else f" ({BACKEND_NAMES[result.backend]})"
         self.status.setText(f"{result.n_interactions} interaction(s) across {len(result.residues)} "
                             f"residue(s) for {outcome.name} pose "
                             f"#{outcome.poses[pose_index].rank}.{suffix}")
@@ -239,9 +268,10 @@ class InteractionsPanel(QWidget):
         if result.network_html:
             self._show_diagram(result.network_html)
         elif result.backend != "prolif":
-            self._placeholder.setText("<i>The 2D diagram needs the ProLIF backend (Open Babel), "
-                                      "which is not installed. The residue table and the 3D sticks "
-                                      "above are from the distance-based backend.</i>")
+            self._placeholder.setText(
+                f"<i>Only the ProLIF backend draws the 2D diagram. The residue table and the 3D "
+                f"sticks above come from the {BACKEND_NAMES[result.backend]} backend; switch with "
+                f"Analyse \u25b8 Interaction Backend to get the diagram too.</i>")
             self._diagram_stack.setCurrentWidget(self._placeholder)
         else:
             self._placeholder.setText("<i>No 2D diagram available for this pose "

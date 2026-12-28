@@ -45,7 +45,9 @@ a = Analysis(
     # "interactions" extra and mds/chem/interactions.py) so this build is not GPL-bound; the
     # "Interactions (ProLIF)" feature is unavailable in this .exe unless it is installed
     # separately into a from-source environment.
-    excludes=["tkinter", "matplotlib", "IPython", "pytest", "openbabel"]+
+    # openbabel and plip are both GPL-2.0 and are never bundled; see mds/chem/interactions.py
+    # and mds/chem/plip_backend.py. The packaged build falls back to mds/chem/contacts.py.
+    excludes=["tkinter", "matplotlib", "IPython", "pytest", "openbabel", "plip"]+
         (["rdkit","meeko","pdb2pqr","propka","prolif","MDAnalysis"] if edition=="Protein" else []),
     noarchive=False,
 )

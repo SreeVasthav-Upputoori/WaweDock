@@ -55,6 +55,8 @@ _INTERACTION_LABELS = {
     "XBAcceptor": "Halogen bond (ligand acceptor)", "MetalDonor": "Metal coordination",
     "MetalAcceptor": "Metal coordination", "VdWContact": "Van der Waals contact",
     "EdgeToFace": "Pi-stacking (edge-to-face)", "FaceToFace": "Pi-stacking (face-to-face)",
+    # Only PLIP reports water-mediated bonds, and only when the receptor still has its waters.
+    "WaterBridge": "Water-mediated H-bond",
 }
 
 #: One colour per kind of interaction, used both for the 3D sticks and for the
@@ -71,6 +73,8 @@ INTERACTION_COLORS = {
     "XBDonor": "#0097A7", "XBAcceptor": "#0097A7",
     "MetalDonor": "#5D4037", "MetalAcceptor": "#5D4037",
     "VdWContact": "#BDBDBD",
+    # A paler relative of the hydrogen-bond green: the same kind of bond, one water further off.
+    "WaterBridge": "#4FA47A",
 }
 
 
@@ -261,23 +265,96 @@ def prolif_available() -> bool:
     return True
 
 
+#: The backends in the order ``auto`` prefers them, best evidence first.
+#:
+#: PLIP leads because it protonates the complex itself rather than trusting the hydrogens
+#: receptor preparation happened to leave, it is the only one that reports water-mediated
+#: bonds, and its rules are the ones most papers quote. ProLIF is a close second on geometry
+#: and is the only backend that draws the 2D diagram, so it stays worth choosing by hand. The
+#: distance fallback is last: it is bundled, so it is what the packaged .exe falls back to, and
+#: it reports geometric candidates rather than classified interactions.
+BACKENDS = ("plip", "prolif", "distance")
+
+#: Short names for the user interface, which has to say which one produced a result.
+BACKEND_NAMES = {"plip": "PLIP", "prolif": "ProLIF", "distance": "distance-based"}
+
+_preferred = "auto"
+
+
+def backend_available(name: str) -> bool:
+    """Whether one named backend can run in this environment."""
+    if name == "distance":
+        return True          # pure numpy and gemmi, both bundled
+    if name == "prolif":
+        return prolif_available()
+    if name == "plip":
+        from mds.chem.plip_backend import plip_available
+        return plip_available()
+    return False
+
+
+def available_backends() -> tuple[str, ...]:
+    """The backends installed here, in :data:`BACKENDS` order. Never empty."""
+    return tuple(name for name in BACKENDS if backend_available(name))
+
+
+def set_preferred_backend(name: str) -> None:
+    """Choose the backend to classify with, or ``"auto"`` for the best one installed.
+
+    A name that is not a backend, or one whose libraries are missing, is accepted and simply
+    resolves to the best available: a preference saved when a library was installed must not
+    stop the feature working after it is removed.
+    """
+    global _preferred
+    _preferred = name if name in BACKENDS or name == "auto" else "auto"
+
+
+def preferred_backend() -> str:
+    """The backend that has been asked for, which is not always one that can run."""
+    return _preferred
+
+
+def backend_caveat(name: str) -> str:
+    """What a result from this backend may and may not be read as."""
+    if name == "plip":
+        from mds.chem.plip_backend import PLIP_CAVEAT
+        return PLIP_CAVEAT
+    if name == "prolif":
+        return CAVEAT
+    from mds.chem.contacts import DISTANCE_CAVEAT
+    return DISTANCE_CAVEAT
+
+
+def resolve_backend(preferred: str | None = None) -> str:
+    """The backend that will actually classify: the one asked for if it can run, else the best."""
+    wanted = preferred or _preferred
+    if wanted in BACKENDS and backend_available(wanted):
+        return wanted
+    return available_backends()[0]
+
+
 def classify(receptor_pdb: Path, pose: "Chem.Mol", *, diagram: bool = True,
-             protein_rdkit=None) -> tuple[object, InteractionResult]:
-    """Classify a pose's contacts with the best backend available on this machine.
+             protein_rdkit=None, backend: str | None = None) -> tuple[object, InteractionResult]:
+    """Classify a pose's contacts with the chosen backend, or the best one installed.
 
-    ProLIF, which tests distance *and* angle, is used when Open Babel is
-    installed. The packaged application cannot bundle Open Babel, which is
-    GPL-2.0, so there it falls back to the distance-only classification in
-    :mod:`mds.chem.contacts`. That backend is weaker and says so in the result's
-    caveat; the alternative was for every feature built on classified contacts
-    to be missing from the build most people download.
+    PLIP and ProLIF both test distance *and* angle; PLIP also protonates the complex first.
+    Both are GPL-licensed and so cannot be bundled, and the packaged application therefore falls
+    back to the distance-only classification in :mod:`mds.chem.contacts`. That backend is weaker
+    and says so in the result's caveat; the alternative was for every feature built on classified
+    contacts to be missing from the build most people download.
 
-    Returns the protein model to cache (``None`` for the fallback, which needs
-    none) and the result.
+    Returns the protein model to cache (``None`` for every backend but ProLIF, which is the only
+    one that builds one) and the result.
     """
     from mds.chem.contacts import DISTANCE_CAVEAT, cached_protein_atoms, classify_contacts
 
-    if prolif_available():
+    chosen = resolve_backend(backend)
+
+    if chosen == "plip":
+        from mds.chem.plip_backend import classify_with_plip
+        return None, classify_with_plip(Path(receptor_pdb), pose)
+
+    if chosen == "prolif":
         protein = protein_rdkit if protein_rdkit is not None else protein_to_rdkit(receptor_pdb)
         return protein, compute_interactions(protein, pose, diagram=diagram)
 

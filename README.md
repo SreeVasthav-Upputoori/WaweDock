@@ -239,10 +239,22 @@ cavity volume, surface area, center and nearby residues, and exports CSV/JSON re
 The result is a geometric grid estimate, not an exact solvent-excluded surface. It does not
 include solvent dynamics, predict druggability or binding affinity, or replace crystallographic
 cavity measurement.
-7. **Results ▸ Interactions (ProLIF)** (or **Analyse ▸ 2D Interaction Diagram**) — classifies contacts
-   for the selected pose (H-bond, hydrophobic, pi-stacking, salt bridge, metal coordination, ...) and
-   draws a 2D interaction diagram, entirely offline. **Needs Open Babel** (see below); unavailable
-   otherwise, with a clear message rather than a silent failure or a faked result.
+7. **Results ▸ Interactions** (or **Analyse ▸ 2D Interaction Diagram**) classifies contacts
+   for the selected pose (H-bond, hydrophobic, pi-stacking, salt bridge, metal coordination, ...)
+   and draws a 2D interaction diagram, entirely offline. Three backends, chosen under
+   **Analyse ▸ Interaction Backend** or automatically in this order:
+
+   | Backend | Rules | Protonates | Water bridges | 2D diagram | Needs |
+   |---|---|---|---|---|---|
+   | **PLIP** | distance and angle | yes, itself | yes | no | PLIP + Open Babel |
+   | **ProLIF** | distance and angle | no, trusts the prepared receptor | no | yes | Open Babel |
+   | **Distance** | distance only | no | no | no | nothing, bundled |
+
+   The first two are GPL-licensed and so are optional extras (see below); the distance backend is
+   bundled, so the packaged `.exe` reports geometric candidates rather than nothing at all. Every
+   result says which backend produced it and carries that backend's caveat. One note on PLIP: its
+   ligand charge rules cover guanidines but not amidines, so a benzamidine amidinium reads as two
+   hydrogen bonds rather than a salt bridge.
 8. **Results ▸ Pharmacophore** — turns the selected pose's classified interactions into a reusable
    3D query (see below), then scores every other pose by how much of it they reproduce.
 9. **Results ▸ Consistency** — picks one trusted reference pose and reports how much of that
@@ -280,12 +292,12 @@ Recovery is a geometric score, never a predicted affinity or probability of acti
 is fitted, weighted or trained: unlike commercial pharmacophore modules there is no activity data
 to fit against, so a feature exists because an interaction was classified at those coordinates and
 matching is an explicit distance test. A derived pharmacophore inherits every limitation of the
-pose it came from. Deriving needs the same optional Open Babel backend as the Interactions tab;
-scoring poses afterwards does not.
+pose it came from. Deriving uses whichever backend the Interactions tab uses, and says which one;
+scoring poses afterwards needs no backend at all.
 
 Docking scores are predictions from Vina's empirical scoring function — not measured affinities.
-Interaction types are geometric/chemical classifications of a predicted pose (ProLIF), not
-experimentally verified interactions.
+Interaction types are geometric/chemical classifications of a predicted pose (PLIP, ProLIF or
+distances), not experimentally verified interactions.
 
 ## Pose consistency
 
@@ -299,7 +311,7 @@ along six independent axes:
 |---|---|
 | **RMSD (Å)** | Symmetry-aware heavy-atom RMSD, measured where the poses sit. Blank when the ligand differs from the reference. |
 | **MCS RMSD (Å)** | RMSD over the largest substructure the pose and reference share, so an analogue can be compared on the common scaffold. |
-| **Interaction Tc** | Tanimoto over the `(residue, interaction type)` pairs ProLIF classifies, with the reference contacts kept, lost and newly gained listed per pose. |
+| **Interaction Tc** | Tanimoto over the `(residue, interaction type)` pairs the chosen backend classifies, with the reference contacts kept, lost and newly gained listed per pose. One backend is used for the reference and every pose in a comparison. |
 | **Features** | How many of the reference's own pharmacophore features the pose reproduces within tolerance, matched only within their own kind. |
 | **Centroid Δ / Axis °** | How far the pose sits from the reference and how its long axis differs. |
 | **Volume (%) / USR** | Van der Waals volume overlap where the poses actually sit, and USR shape similarity of the conformers. |
@@ -322,9 +334,9 @@ choose them, and a different reasonable choice would move borderline poses betwe
 individual columns are what should be quoted. Selecting a row shows that pose in 3D and lists its
 kept, lost and gained contacts; **Export CSV** writes every axis with those lists spelled out.
 
-The interaction axis needs the optional Open Babel backend and a prepared receptor; without either
-it reports *why* it is unavailable against every pose and the consensus is taken over the remaining
-axes, rather than silently scoring zero. The shape and feature axes can be switched off for speed.
+The interaction axis needs a prepared receptor; without one it reports *why* it is unavailable
+against every pose and the consensus is taken over the remaining axes, rather than silently scoring
+zero. It runs on whichever backend is selected, including the bundled distance-based one. The shape and feature axes can be switched off for speed.
 
 ## Compare docking runs
 
@@ -373,15 +385,27 @@ python -m mds --validate tests\data\1HSG.pdb MK1 "<SMILES>" out_dir
 | 1HSG HIV protease | indinavir, neutral input | 1.16 Å |
 | 1HSG HIV protease | indinavir, simple pH 7.4 rules | 2.04 Å (borderline) |
 
-## Optional: interaction analysis (Open Babel)
+## Optional: interaction analysis (PLIP, Open Babel)
 
-The "Interactions (ProLIF)" feature needs Open Babel to build a chemically-correct protein model.
-It is GPL-2.0 licensed, so it is an optional extra, not a core dependency, and is **excluded from
-the packaged `.exe`** (see Licensing below):
+Both angle-aware backends need Open Babel: ProLIF to build a chemically-correct protein model,
+PLIP to protonate the complex and perceive its bonds. Open Babel and PLIP are GPL-2.0 licensed, so
+they are optional extras, not core dependencies, and are **excluded from the packaged `.exe`** (see
+Licensing below):
 
 ```powershell
-pip install wawedock[interactions]      # or: pip install openbabel-wheel
+pip install wawedock[plip]              # PLIP, the preferred backend
+pip install wawedock[interactions]      # ProLIF, which also draws the 2D diagram
 ```
+
+PLIP declares the PyPI `openbabel` distribution, which is a different package from the
+`openbabel-wheel` used here. Install it alongside an existing Open Babel with:
+
+```powershell
+pip install --no-deps plip lxml
+```
+
+Without either, interaction analysis still runs on the bundled distance-based backend and says so,
+rather than failing silently or faking a result.
 
 ## Tests
 
@@ -461,10 +485,11 @@ AutoDock Vina (Apache-2.0), RDKit (BSD-3), Meeko (LGPL-2.1), Gemmi (MPL-2.0), PD
 PROPKA (LGPL-2.1), ProLIF (Apache-2.0), 3Dmol.js (BSD-3), vis-network (Apache-2.0/MIT),
 PySide6/Qt (LGPL-3), CCP4 monomer library (LGPL-3).
 
-**Licensing note:** Open Babel (GPL-2.0) is the one optional dependency that is GPL — it powers
-protein bond-perception for interaction analysis only. Bundling GPL code into a distributed
-executable would make that distribution GPL-bound, so it is never included in `wawedock.spec` and
-must be installed separately for that feature to work from source.
+**Licensing note:** Open Babel and PLIP (both GPL-2.0) are the only optional dependencies that
+are GPL. They power protein bond-perception, protonation and interaction classification, and
+nothing else. Bundling GPL code into a distributed executable would make that distribution
+GPL-bound, so neither is included in `wawedock.spec` and both must be installed separately for
+those backends to work from source.
 
 ## Protein health and repair
 

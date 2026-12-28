@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame
                                QHeaderView, QLabel, QMenu, QPushButton, QSplitter, QTableWidget,
                                QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
-from mds.chem.interactions import prolif_available
+from mds.chem.interactions import BACKEND_NAMES, resolve_backend
 from mds.chem.pose_consistency import (CAVEAT, CONSERVED, DIFFERENT, FLIPPED, METHOD_WEIGHTS,
                                        OUTLIER, PARTIAL, VERDICT_THRESHOLDS, ConsistencyOptions,
                                        rows)
@@ -132,12 +132,12 @@ class ConsistencyPanel(QWidget):
         self.axes_btn.setText("Axes")
         self.axes_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         axes_menu = QMenu(self.axes_btn)
-        backend = "ProLIF" if prolif_available() else "distance-based"
+        backend = BACKEND_NAMES[resolve_backend()]
         self.interactions = QAction(f"Interaction fingerprint ({backend})", axes_menu,
                                     checkable=True, checked=True)
         self.interactions.setToolTip("Classify each pose's contacts and compare the sets. The "
-                                     "slowest axis. Uses ProLIF where Open Babel is installed "
-                                     "and distances alone otherwise.")
+                                     "slowest axis. Uses the backend chosen in Analyse > "
+                                     "Interaction Backend, the same one for every pose.")
         self.shape = QAction("Shape and volume overlap", axes_menu, checkable=True, checked=True)
         self.features = QAction("Pharmacophore features", axes_menu, checkable=True, checked=True)
         for action in (self.interactions, self.shape, self.features):

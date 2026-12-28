@@ -30,6 +30,8 @@ from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QInputDia
                                QTableWidgetItem, QToolBar, QVBoxLayout, QDialog, QWidget)
 
 from mds import APP_NAME, __version__
+from mds.chem.interactions import (BACKEND_NAMES, BACKENDS, backend_available,
+                                  preferred_backend, resolve_backend, set_preferred_backend)
 from mds.chem.workflow import LigandOutcome
 from mds.core.paths import assets_dir
 from mds.core.startup import default_log_dir
@@ -136,6 +138,9 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self.setDockOptions(QMainWindow.DockOption.AllowTabbedDocks | QMainWindow.DockOption.AllowNestedDocks
                             | QMainWindow.DockOption.AnimatedDocks)
+
+        # Before any panel is built: each one reads the resolved backend when it is created.
+        set_preferred_backend(str(settings.value("interactions/backend", "auto")))
 
         self.job_runner = JobRunner(parent=self)
         self.controller = Controller(self.job_runner, self)
@@ -483,6 +488,23 @@ class MainWindow(QMainWindow):
               tip="Estimate enclosed cavities and nearby residues for the loaded structure")
         a.add("analyse.compare_runs", "Compare Docking &Runs…", slot=self._show_run_comparison,
               tip="Compare ligand scores and top poses across saved runs in this project")
+        a.add("analyse.backend.auto", "&Automatic (best installed)", checkable=True,
+              slot=lambda on: on and self._set_interaction_backend("auto"),
+              tip="Use the best interaction backend installed here: "
+                  f"{', '.join(BACKEND_NAMES[name] for name in BACKENDS)}, in that order")
+        for name, label, tip in (
+                ("plip", "&PLIP",
+                 "PLIP: distance and angle rules, protonates the complex itself, "
+                 "reports water bridges. No 2D diagram."),
+                ("prolif", "Pro&LIF",
+                 "ProLIF: distance and angle rules, and the only backend that draws "
+                 "the 2D interaction diagram."),
+                ("distance", "&Distance-based (bundled)",
+                 "Bundled fallback: geometric candidates from distances alone, "
+                 "with no angles and no protonation.")):
+            a.add(f"analyse.backend.{name}", label, checkable=True,
+                  slot=(lambda on, chosen=name: on and self._set_interaction_backend(chosen)),
+                  tip=tip)
         # Tools
         a.add("tools.selftest", "Run Job System &Self-Test", slot=self._run_self_test)
         a.add("tools.cancel_all", "&Cancel All Jobs", slot=self.job_runner.cancel_all)
@@ -541,9 +563,26 @@ class MainWindow(QMainWindow):
         menu("&Build", ["build.from_smiles"])
         menu("&Prepare", ["prepare.protein", "prepare.ligands"])
         menu("&Docking", ["docking.box", "docking.run", "docking.cancel", None, "docking.screen"])
-        menu("&Analyse", ["analyse.results", "analyse.descriptors", "analyse.interaction_diagram",
-                          "analyse.occupancy", "analyse.cavity", "analyse.similarity",
-                          "analyse.compare_runs"])
+        analyse_menu = menu("&Analyse", ["analyse.results", "analyse.descriptors",
+                                         "analyse.interaction_diagram", "analyse.occupancy",
+                                         "analyse.cavity", "analyse.similarity",
+                                         "analyse.compare_runs"])
+        analyse_menu.addSeparator()
+        backend_menu = analyse_menu.addMenu("Interaction &Backend")
+        backend_group = QActionGroup(self)
+        backend_group.addAction(a["analyse.backend.auto"])
+        backend_menu.addAction(a["analyse.backend.auto"])
+        backend_menu.addSeparator()
+        for name in BACKENDS:
+            action = a[f"analyse.backend.{name}"]
+            backend_group.addAction(action)
+            backend_menu.addAction(action)
+            # A backend whose libraries are absent is shown, disabled, rather than hidden: the
+            # menu is then also the answer to "why can I not use PLIP here?".
+            if not backend_available(name):
+                action.setEnabled(False)
+                action.setText(f"{action.text()} (not installed)")
+        self._sync_interaction_backend_menu()
         m = menu("&Tools", ["tools.project_folder", "tools.log_folder", None, "tools.cancel_all"])
         m.addMenu("&Diagnostics").addAction(a["tools.selftest"])
         m = mb.addMenu("&Window")
@@ -1066,6 +1105,41 @@ class MainWindow(QMainWindow):
         self.settings.setValue("appearance/theme", theme.value)
         self.actions_[f"view.theme.{theme.value}"].setChecked(True)
         self._refresh_icons()
+
+    def set_interaction_backend(self, name: str) -> None:
+        """Choose which backend classifies interactions from here on, and remember it.
+
+        Results already on screen are left exactly as they are: they were produced by the
+        previous backend and carry its caveat, and silently relabelling them would claim rules
+        that were never applied. Re-run the analysis to see the new backend's answer.
+        """
+        set_preferred_backend(name)
+        self.settings.setValue("interactions/backend", name)
+        self._sync_interaction_backend_menu()
+        self.results_panel.interactions_panel.refresh_backend()
+        chosen = resolve_backend()
+        if chosen == name or name == "auto":
+            self.status.showMessage(
+                f"Interactions will be classified by {BACKEND_NAMES[chosen]}"
+                f"{' (the best installed)' if name == 'auto' else ''}.", 8000)
+        else:
+            self.status.showMessage(
+                f"{BACKEND_NAMES.get(name, name)} is not installed here, so "
+                f"{BACKEND_NAMES[chosen]} will be used.", 8000)
+
+    def _set_interaction_backend(self, name: str) -> None:
+        self.set_interaction_backend(name)
+
+    def _sync_interaction_backend_menu(self) -> None:
+        """Tick the backend that is selected, which is not always one that can run."""
+        wanted = preferred_backend()
+        for key in ("auto", *BACKENDS):
+            action = self.actions_[f"analyse.backend.{key}"]
+            # Ticking the box must not look like the user clicking it: this also runs while the
+            # menus are being built, before the panels the slot would reach for exist.
+            blocked = action.blockSignals(True)
+            action.setChecked(key == wanted)
+            action.blockSignals(blocked)
 
     def _toggle_theme(self) -> None:
         self.set_theme(Theme.LIGHT if self.current_theme() is Theme.DARK else Theme.DARK)
@@ -1750,8 +1824,9 @@ class MainWindow(QMainWindow):
                     f"<p>Python {platform.python_version()} · Qt {qVersion()} · PySide6 {pyside_version}</p>"
                     "<p><small>AutoDock Vina (Apache-2.0), RDKit (BSD), Meeko (LGPL), Gemmi (MPL-2.0), "
                     "PDB2PQR/PROPKA, ProLIF (Apache-2.0), 3Dmol.js (BSD-3).<br>"
-                    "Interaction analysis additionally needs Open Babel (GPL-2.0), installed "
-                    "separately; it is not included in this program.</small></p>" + SCIENTIFIC_NOTICE)
+                    "Interaction analysis can additionally use PLIP and Open Babel (both "
+                    "GPL-2.0), installed separately; neither is included in this program."
+                    "</small></p>" + SCIENTIFIC_NOTICE)
         box.exec()
 
     # ======================================================= drag & drop
