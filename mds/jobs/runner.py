@@ -52,6 +52,13 @@ class _Signals(QObject):
     cancelled = Signal(int)
 
 
+#: The percentage a job reports when it is working but cannot say how far it has got, such
+#: as a download the server sends in chunks with no length. A progress bar shown this is
+#: expected to go indeterminate rather than to sit at a number that never moves, which reads
+#: as a stuck job.
+UNKNOWN_PROGRESS = -1
+
+
 class JobContext:
     """Handed to :meth:`Job.run`; the job's only channel back to the application."""
 
@@ -61,7 +68,8 @@ class JobContext:
         self._cancel_event = cancel_event
 
     def progress(self, percent: float, message: str = "") -> None:
-        self._signals.progress.emit(self.job_id, max(0, min(100, int(percent))), message)
+        value = UNKNOWN_PROGRESS if percent < 0 else max(0, min(100, int(percent)))
+        self._signals.progress.emit(self.job_id, value, message)
 
     @property
     def cancelled(self) -> bool:
