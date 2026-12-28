@@ -34,7 +34,6 @@ from mds.chem.interactions import (BACKEND_NAMES, BACKENDS, backend_available,
                                   preferred_backend, resolve_backend, set_preferred_backend)
 from mds.chem.workflow import LigandOutcome
 from mds.core.paths import assets_dir
-from mds.core.startup import default_log_dir
 from mds.gui.actions import ActionRegistry
 from mds.gui import clipboard
 from mds.gui.brand import BrandHeader, CategoryBar, DockTitleBar
@@ -1299,7 +1298,6 @@ class MainWindow(QMainWindow):
         state it was drawn from: the structure on disk for a protein, the
         molecule for a ligand or a pose.
         """
-        from rdkit import Chem
         c = self.controller
         kind = self.project_explorer.kind_of(name) or "protein"
         entry = next((e for e in c.entries if e.name == name and e.mol is not None), None)
