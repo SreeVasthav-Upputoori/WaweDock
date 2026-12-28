@@ -408,11 +408,35 @@ function labelResidues(on) {
 }
 
 // -------- docking box
+// How thick a box edge is drawn, in angstroms. A fraction of the shortest side, so a
+// screening box the size of a whole protein and a pocket-sized one both read correctly.
+// The bounds keep every box inside the band that was judged right by eye: clearly
+// thicker than the old one-pixel wireframe, and well under the point where the edges
+// start to look heavy and crowd the pocket they are meant to frame.
+function boxEdgeRadius(s) {
+  const shortest = Math.min(Math.abs(s[0]), Math.abs(s[1]), Math.abs(s[2])) || 10;
+  return Math.max(0.07, Math.min(0.15, shortest / 220));
+}
 function showBox(c, s, status = "ok") {
   clearBox();
   const color = status === "error" ? "#e74c3c" : status === "warning" ? "#f39c12" : "#2ecc71";
   boxShapes.push(viewer.addBox({center: {x: c[0], y: c[1], z: c[2]}, dimensions: {w: s[0], h: s[1], d: s[2]}, color: color, opacity: 0.12}));
-  boxShapes.push(viewer.addBox({center: {x: c[0], y: c[1], z: c[2]}, dimensions: {w: s[0], h: s[1], d: s[2]}, color: color, wireframe: true}));
+  // The edges are cylinders, not a wireframe: WebGL ignores any line width above one
+  // pixel, so a wireframe box stays a hairline however large the box is and disappears
+  // into a crowded pocket. Cylinders are real geometry and thicken with the box.
+  const radius = boxEdgeRadius(s);
+  const lo = [c[0] - s[0] / 2, c[1] - s[1] / 2, c[2] - s[2] / 2];
+  const hi = [c[0] + s[0] / 2, c[1] + s[1] / 2, c[2] + s[2] / 2];
+  // Corner i takes its x, y and z from hi where bit 1, 2 or 4 is set, else from lo. Two
+  // corners share an edge exactly when they differ in one bit, which gives all twelve.
+  const corner = i => ({x: (i & 1) ? hi[0] : lo[0], y: (i & 2) ? hi[1] : lo[1], z: (i & 4) ? hi[2] : lo[2]});
+  for (let i = 0; i < 8; i++) {
+    [1, 2, 4].forEach(bit => {
+      if (i & bit) return;
+      boxShapes.push(viewer.addCylinder({start: corner(i), end: corner(i | bit), radius: radius,
+                                         color: color, fromCap: 2, toCap: 2}));
+    });
+  }
   viewer.render();
 }
 function clearBox() { boxShapes.forEach(b => viewer.removeShape(b)); boxShapes = []; viewer.render(); }

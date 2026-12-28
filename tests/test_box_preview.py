@@ -53,6 +53,12 @@ def test_empty_receptor_and_invalid_reference_have_useful_messages(tmp_path):
 
 
 def test_viewer_box_status_colors_preserve_camera(qapp):
+    """The box is one translucent body plus twelve edge cylinders, all one colour.
+
+    The edges are cylinders rather than a wireframe because WebGL ignores any line width
+    above one pixel, which left the box a hairline that users could not pick out against
+    a pocket. Drawing it must still never move the camera.
+    """
     # The standalone viewer needs no RDKit, allowing real rendering validation.
     from mds.render.mol3d import Mol3DViewer
     viewer=Mol3DViewer()
@@ -62,16 +68,51 @@ def test_viewer_box_status_colors_preserve_camera(qapp):
         for status,color in [('ok','#2ecc71'),('warning','#f39c12'),('error','#e74c3c')]:
             results=[]
             script="""JSON.stringify((() => {
-              const before=viewer.getView(), add=viewer.addBox, colors=[];
-              viewer.addBox=function(spec) { colors.push(spec.color); return add.call(this,spec); };
+              const before=viewer.getView();
+              const addBox=viewer.addBox, addCyl=viewer.addCylinder;
+              const boxes=[], cylinders=[];
+              viewer.addBox=function(spec) { boxes.push(spec.color); return addBox.call(this,spec); };
+              viewer.addCylinder=function(spec) { cylinders.push(spec); return addCyl.call(this,spec); };
               try { showBox([1,2,3],[10,12,14],STATUS); }
-              finally { viewer.addBox=add; }
-              return {colors,count:boxShapes.length,same:JSON.stringify(before)===JSON.stringify(viewer.getView())};
+              finally { viewer.addBox=addBox; viewer.addCylinder=addCyl; }
+              const ends = cylinders.map(c => [c.start.x,c.start.y,c.start.z,c.end.x,c.end.y,c.end.z].join(","));
+              return {boxes, edges:cylinders.length, edgeColors:[...new Set(cylinders.map(c=>c.color))],
+                      radii:[...new Set(cylinders.map(c=>c.radius))], distinctEdges:new Set(ends).size,
+                      count:boxShapes.length,
+                      same:JSON.stringify(before)===JSON.stringify(viewer.getView())};
             })())""".replace('STATUS',json.dumps(status))
             viewer.page().runJavaScript(script,results.append)
             assert wait_until(lambda:bool(results),10)
             result=json.loads(results[0])
-            assert result=={'colors':[color,color],'count':2,'same':True}
+            assert result['boxes']==[color], 'one translucent body'
+            assert result['edges']==12, 'a cuboid has twelve edges'
+            assert result['distinctEdges']==12, 'no edge drawn twice'
+            assert result['edgeColors']==[color], 'the edges match the status colour'
+            assert result['count']==13
+            assert result['same'], 'drawing the box must not move the camera'
+            assert result['radii'][0]>0.05, 'thick enough to see, not a hairline'
+    finally:
+        viewer.close()
+
+
+def test_box_edges_thicken_with_the_box_but_stay_within_bounds(qapp):
+    """A screening box the size of a protein and a pocket-sized one must both read."""
+    from mds.render.mol3d import Mol3DViewer
+    viewer=Mol3DViewer()
+    viewer.resize(400,300); viewer.show()
+    try:
+        assert wait_until(lambda:viewer._ready,20)
+        results=[]
+        viewer.page().runJavaScript(
+            "JSON.stringify([[6,6,6],[24,24,24],[90,90,90]].map(boxEdgeRadius))",
+            results.append)
+        assert wait_until(lambda:bool(results),10)
+        small,medium,large=json.loads(results[0])
+        assert small==pytest.approx(0.07), 'clamped so a small box is not swallowed'
+        assert medium==pytest.approx(24/220), 'a pocket-sized box reads clearly'
+        assert large==pytest.approx(0.15), 'clamped so a huge box is not a slab'
+        assert small<medium<large
+        assert large<0.19, 'above this the edges look heavy and crowd the pocket'
     finally:
         viewer.close()
 
