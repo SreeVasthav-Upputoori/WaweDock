@@ -30,6 +30,7 @@ from __future__ import annotations
 import colorsys
 import html
 import math
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -71,10 +72,12 @@ _LEGEND_FAMILIES = {
 }
 
 _FONT = "'Segoe UI',Inter,Arial,sans-serif"
-_BUBBLE_HEIGHT = 30.0
-_BUBBLE_PAD = 13.0          # horizontal padding inside a bubble, each side
-_CHAR_WIDTH = 7.9           # at 13 px, for the capitals and digits a residue label is made of
-_GAP = 16.0                 # clear space between neighbouring bubbles on the ring
+_FONT_SIZE = 12.5
+_CHAR_WIDTH = 7.4           # at that size, for the capitals and digits a residue label is made of
+_LINE_HEIGHT = 14.5
+_LABEL_PAD = 7.0            # clear space between the text and the circle it sits in
+_MIN_RADIUS = 21.0
+_GAP = 13.0                 # clear space between neighbouring bubbles on the ring
 _MARGIN = 26.0
 #: The canvas the ligand is drawn on. Large enough that even a glycoside the size of rutin
 #: fits at the fixed bond length below; the finished picture is cropped to what was drawn,
@@ -232,8 +235,26 @@ def _group(contacts, anchors) -> dict[str, dict]:
         best = min(entry["kinds"],
                    key=lambda k: _BUBBLE_PRIORITY.index(k) if k in _BUBBLE_PRIORITY else 99)
         entry["color"] = INTERACTION_COLORS.get(best, "#5B6472")
-        entry["width"] = len(residue) * _CHAR_WIDTH + 2 * _BUBBLE_PAD
+        entry["lines"] = _label_lines(residue)
+        entry["radius"] = _radius_for(entry["lines"])
     return grouped
+
+
+def _label_lines(residue: str) -> tuple[str, ...]:
+    """A residue label split over two lines, so it fits a circle rather than stretching it.
+
+    ``ASP189:A`` becomes ``ASP`` over ``189:A``, which is how the name is read anyway. A label
+    that is not a name followed by a number, such as a cofactor code, is left on one line.
+    """
+    match = re.match(r"^([A-Za-z]{1,4})(\d.*)$", residue)
+    return (match.group(1), match.group(2)) if match else (residue,)
+
+
+def _radius_for(lines: tuple[str, ...]) -> float:
+    """The smallest circle the label fits inside: half its diagonal, plus breathing room."""
+    widest = max(len(line) for line in lines) * _CHAR_WIDTH
+    height = len(lines) * _LINE_HEIGHT
+    return max(_MIN_RADIUS, math.hypot(widest, height) / 2 + _LABEL_PAD)
 
 
 def _place(residues: dict[str, dict], centre, atom_xy) -> dict[str, dict]:
@@ -247,7 +268,7 @@ def _place(residues: dict[str, dict], centre, atom_xy) -> dict[str, dict]:
     if not residues:
         return {}
     reach = max((math.dist(point, centre) for point in atom_xy.values()), default=60.0)
-    total = sum(entry["width"] + _GAP for entry in residues.values())
+    total = sum(2 * entry["radius"] + _GAP for entry in residues.values())
     radius = max(reach + 96.0, total / (2 * math.pi), 150.0)
 
     ordered = sorted(residues.values(),
@@ -262,7 +283,7 @@ def _place(residues: dict[str, dict], centre, atom_xy) -> dict[str, dict]:
         moved = False
         for i in range(count):
             j = (i + 1) % count
-            need = (ordered[i]["width"] + ordered[j]["width"]) / 2 + _GAP
+            need = ordered[i]["radius"] + ordered[j]["radius"] + _GAP
             gap = arc[j] - arc[i] + (span if j == 0 else 0.0)
             if gap < need - 1e-6:
                 shift = (need - gap) / 2
@@ -282,16 +303,14 @@ def _place(residues: dict[str, dict], centre, atom_xy) -> dict[str, dict]:
 
 
 def _edge_point(bubble, towards) -> tuple[float, float]:
-    """Where a line meets a bubble: the point on its boundary facing the ligand atom."""
+    """Where a line meets a bubble: the point on its circle facing the ligand atom."""
     cx, cy = bubble["xy"]
     dx, dy = towards[0] - cx, towards[1] - cy
     length = math.hypot(dx, dy)
     if length < 1e-6:
         return cx, cy
-    half_w, half_h = bubble["width"] / 2 + 2, _BUBBLE_HEIGHT / 2 + 2
-    scale = min(half_w / abs(dx) if abs(dx) > 1e-6 else 1e9,
-                half_h / abs(dy) if abs(dy) > 1e-6 else 1e9)
-    return cx + dx * scale, cy + dy * scale
+    reach = (bubble["radius"] + 1.5) / length
+    return cx + dx * reach, cy + dy * reach
 
 
 # ---------------------------------------------------------------------------- the drawing
@@ -324,14 +343,17 @@ def _bubbles(placed) -> str:
     out = []
     for entry in placed.values():
         x, y = entry["xy"]
-        w, h = entry["width"], _BUBBLE_HEIGHT
+        lines = entry["lines"]
+        text = "".join(
+            f'<text x="{x:.1f}" '
+            f'y="{y + (i - (len(lines) - 1) / 2) * _LINE_HEIGHT + 4.4:.1f}" '
+            f'text-anchor="middle" font-size="{_FONT_SIZE}" font-weight="600" '
+            f'fill="#1C2430">{html.escape(line)}</text>'
+            for i, line in enumerate(lines))
         out.append(
-            f'<g><rect x="{x - w / 2:.1f}" y="{y - h / 2:.1f}" width="{w:.1f}" height="{h:.1f}" '
-            f'rx="{h / 2:.1f}" ry="{h / 2:.1f}" fill="{_tint(entry["color"])}" '
-            f'stroke="{entry["color"]}" stroke-width="1.4"/>'
-            f'<text x="{x:.1f}" y="{y + 4.6:.1f}" text-anchor="middle" font-family="{_FONT}" '
-            f'font-size="13" font-weight="600" fill="#1C2430">'
-            f'{html.escape(entry["label"])}</text></g>')
+            f'<g><circle cx="{x:.1f}" cy="{y:.1f}" r="{entry["radius"]:.1f}" '
+            f'fill="{_tint(entry["color"])}" stroke="{entry["color"]}" stroke-width="1.5"/>'
+            f'{text}</g>')
     return '<g id="residues">' + "".join(out) + "</g>"
 
 
@@ -370,8 +392,8 @@ def _assemble(pieces, placed, atom_xy, kinds) -> str:
         xs.append(x); ys.append(y)
     for entry in placed.values():
         x, y = entry["xy"]
-        xs += [x - entry["width"] / 2, x + entry["width"] / 2]
-        ys += [y - _BUBBLE_HEIGHT / 2, y + _BUBBLE_HEIGHT / 2]
+        xs += [x - entry["radius"], x + entry["radius"]]
+        ys += [y - entry["radius"], y + entry["radius"]]
     left, right = min(xs) - _MARGIN, max(xs) + _MARGIN
     top, bottom = min(ys) - _MARGIN, max(ys) + _MARGIN
 

@@ -73,8 +73,9 @@ def test_inserted_residue_labels_in_table_and_diagram():
     protein.SetProp("_mds_residue_labels", json.dumps({"LYS26.A": "LYS25A.A"}))
     result = interactions.compute_interactions(protein, _molecule("[Zn+2]", 2))
     assert result.residues[0].residue == "LYS25A:A"
-    assert result.network_html and ">LYS25A:A<" in result.network_html
-    assert "LYS26" not in result.network_html
+    # The bubble stacks the name over the number, so the label reads ">LYS<" then ">25A:A<".
+    assert result.network_html and ">LYS<" in result.network_html
+    assert ">25A:A<" in result.network_html and "26" not in result.network_html
 
 
 def test_receptor_rejects_empty_structure(tmp_path, monkeypatch):

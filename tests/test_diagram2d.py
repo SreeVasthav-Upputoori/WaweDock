@@ -32,6 +32,12 @@ def _contact(residue, kind, atoms, *, ligand_xyz=(0.0, 0.0, 0.0), protein_xyz=(3
     return InteractionContact(residue, kind, kind, tuple(atoms), (0,), ligand_xyz, protein_xyz)
 
 
+def _circles(svg):
+    """Every residue bubble, as (centre x, centre y, radius)."""
+    return [tuple(float(v) for v in m.groups()) for m in re.finditer(
+        r'<circle cx="([-\d.]+)" cy="([-\d.]+)" r="([\d.]+)"', svg)]
+
+
 def _lines(svg):
     """Every contact line in the drawing, as (x1, y1, x2, y2, stroke, title)."""
     block = svg[svg.index('<g id="contacts">'):svg.index('</g>', svg.index('<g id="contacts">'))]
@@ -162,8 +168,24 @@ def test_every_residue_gets_exactly_one_bubble_wherever_its_contacts_are():
                 _contact("SER190:A", "HBAcceptor", (0,))]
     svg = build_diagram_svg(pose, contacts)
     bubbles = svg[svg.index('<g id="residues">'):]
-    for residue in ("ASP189:A", "VAL213:A", "SER190:A"):
-        assert bubbles.count(f">{residue}<") == 1
+    assert bubbles.count("<circle") == 3
+    for name, number in (("ASP", "189:A"), ("VAL", "213:A"), ("SER", "190:A")):
+        assert bubbles.count(f">{name}<") == 1 and bubbles.count(f">{number}<") == 1
+
+
+def test_a_residue_label_is_stacked_inside_its_circle_rather_than_stretching_it():
+    """A name over its number keeps the bubble round, which is how these are read."""
+    pose = _pose()
+    svg = build_diagram_svg(pose, [_contact("TRP215:A", "Hydrophobic", (5,))])
+    bubbles = svg[svg.index('<g id="residues">'):]
+    assert ">TRP<" in bubbles and ">215:A<" in bubbles
+    assert ">TRP215:A<" not in bubbles
+
+
+def test_a_label_that_is_not_a_name_and_number_stays_on_one_line():
+    pose = _pose()
+    svg = build_diagram_svg(pose, [_contact("HEM", "MetalAcceptor", (5,))])
+    assert ">HEM<" in svg[svg.index('<g id="residues">'):]
 
 
 def test_bubbles_do_not_sit_on_top_of_one_another():
@@ -171,15 +193,12 @@ def test_bubbles_do_not_sit_on_top_of_one_another():
     pose = _pose()
     contacts = [_contact(f"ALA{100 + i}:A", "Hydrophobic", (i % pose.GetNumAtoms(),))
                 for i in range(20)]
-    svg = build_diagram_svg(pose, contacts)
-    boxes = [(float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
-             for m in re.finditer(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" '
-                                  r'height="([\d.]+)"', svg)]
-    assert len(boxes) == 20
-    for i, (x1, y1, w1, h1) in enumerate(boxes):
-        for x2, y2, w2, h2 in boxes[i + 1:]:
-            apart = (x1 + w1 <= x2 or x2 + w2 <= x1 or y1 + h1 <= y2 or y2 + h2 <= y1)
-            assert apart, "two residue labels overlap and neither can be read"
+    circles = _circles(build_diagram_svg(pose, contacts))
+    assert len(circles) == 20
+    for i, (x1, y1, r1) in enumerate(circles):
+        for x2, y2, r2 in circles[i + 1:]:
+            assert math.dist((x1, y1), (x2, y2)) >= r1 + r2, \
+                "two residue bubbles overlap and neither can be read"
 
 
 def test_the_viewbox_holds_everything_that_was_drawn():
@@ -189,11 +208,9 @@ def test_the_viewbox_holds_everything_that_was_drawn():
     left, top, width, height = (float(v) for v in
                                 re.search(r'viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"',
                                           svg).groups())
-    for match in re.finditer(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" '
-                             r'height="([\d.]+)"', svg):
-        x, y, w, h = (float(v) for v in match.groups())
-        assert left <= x and x + w <= left + width
-        assert top <= y and y + h <= top + height
+    for x, y, r in _circles(svg):
+        assert left <= x - r and x + r <= left + width
+        assert top <= y - r and y + r <= top + height
 
 
 # ------------------------------------------------------------------------------- the page
