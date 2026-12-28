@@ -180,7 +180,7 @@ def test_a_white_protein_gets_a_coloured_box(loaded_viewer):
     """White on white would vanish, which is the whole point of choosing by contrast."""
     loaded_viewer.page().runJavaScript("setCustomColor('p','#f2f2f2');")
     assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(proteinReadsWhite())') is True,10)
-    assert _probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#2ecc71'
+    assert _probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#2E86FF'
 
 
 def test_a_dark_protein_keeps_the_white_box(loaded_viewer):
@@ -192,7 +192,7 @@ def test_a_dark_protein_keeps_the_white_box(loaded_viewer):
 def test_the_light_theme_never_draws_a_white_box(loaded_viewer):
     """A white box on the light theme's white page would be invisible."""
     loaded_viewer.set_background(False)
-    assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#2ecc71',10)
+    assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#2E86FF',10)
     loaded_viewer.set_background(True)
     assert wait_until(lambda:_probe(loaded_viewer,'JSON.stringify(boxBaseColor())')=='#ffffff',10)
 
@@ -231,15 +231,15 @@ def test_an_alert_box_keeps_its_colour_over_any_protein(loaded_viewer):
         assert got==[color]
 
 
-def test_a_white_box_is_filled_more_heavily_than_a_coloured_one(loaded_viewer):
-    """White at the opacity a saturated hue needs is invisible on a dark page."""
+def test_every_box_is_filled_with_the_same_see_through_sheet(loaded_viewer):
+    """The faces have to be visible on a dark page, and the pocket visible through them."""
     loaded_viewer.set_color_scheme("p","spectrum")
     opacities=_probe(loaded_viewer,
         "JSON.stringify((() => { const seen=[]; const add=viewer.addBox;"
         "viewer.addBox=function(s){seen.push([s.color,s.opacity]);return add.call(this,s);};"
         "try { showBox([0,0,0],[10,10,10],'ok'); showBox([0,0,0],[10,10,10],'error'); }"
         "finally { viewer.addBox=add; } return seen; })())")
-    white=[o for c,o in opacities if c=='#ffffff']
-    other=[o for c,o in opacities if c!='#ffffff']
-    assert white and other and white[0]>other[0]
-    assert white[0]<0.5, 'still see-through, not a solid block'
+    colours={c for c,_ in opacities}
+    assert colours=={'#ffffff','#e74c3c'}, 'one body per box, in the box\'s own colour'
+    assert {o for _,o in opacities}=={0.45}, 'one opacity, whatever the colour'
+    assert all(0.3<o<0.6 for _,o in opacities), 'a pane of glass, not a smudge and not a block'

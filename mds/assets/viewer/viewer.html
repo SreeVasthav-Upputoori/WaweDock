@@ -427,8 +427,14 @@ function boxEdgeRadius(s) {
 //: edge colour that stays legible across all of them; a single colour never is.
 const MULTICOLOUR_SCHEMES = ["spectrum", "chain", "residue", "secondary structure", "element"];
 //: What the box falls back to where white would disappear: on a white protein, or on the
-//: light theme's white background.
-const BOX_ON_LIGHT = "#2ecc71";
+//: light theme's white background. Blue rather than green, because Jmol paints several
+//: common metal ions green and a green box beside a green calcium reads as one thing.
+const BOX_ON_LIGHT = "#2E86FF";
+//: How solid the box's faces are. Low enough to read as a pane of coloured glass with the
+//: pocket legible through it, high enough that the faces are actually there: measured
+//: against a dark page, 0.12 left no trace at all and 0.26 only a smudge, while this
+//: reads as a sheet of glass and still leaves every ribbon behind it legible.
+const BOX_FILL_OPACITY = 0.45;
 
 // Perceived lightness of a colour, 0 for black and 1 for white. Accepts "#rgb", "#rrggbb"
 // and the packed integers 3Dmol also uses.
@@ -478,11 +484,7 @@ function showBox(c, s, status = "ok") {
   // A warning or an error keeps its own colour whatever the protein looks like: those are
   // alerts about the box itself, and contrast must not be allowed to mute them.
   const color = status === "error" ? "#e74c3c" : status === "warning" ? "#f39c12" : boxBaseColor();
-  // White needs more alpha than a saturated hue to register at all: at 0.12 on a dark page
-  // it is invisible, where green or red at the same value already read clearly. The higher
-  // figure is still see-through, so the pocket inside stays legible.
-  const fill = color === "#ffffff" ? 0.26 : 0.12;
-  boxShapes.push(viewer.addBox({center: {x: c[0], y: c[1], z: c[2]}, dimensions: {w: s[0], h: s[1], d: s[2]}, color: color, opacity: fill}));
+  boxShapes.push(viewer.addBox({center: {x: c[0], y: c[1], z: c[2]}, dimensions: {w: s[0], h: s[1], d: s[2]}, color: color, opacity: BOX_FILL_OPACITY}));
   // The edges are cylinders, not a wireframe: WebGL ignores any line width above one
   // pixel, so a wireframe box stays a hairline however large the box is and disappears
   // into a crowded pocket. Cylinders are real geometry and thicken with the box.
