@@ -518,10 +518,10 @@ class MainWindow(QMainWindow):
         for name, label, tip in (
                 ("plip", "&PLIP",
                  "PLIP: distance and angle rules, protonates the complex itself, "
-                 "reports water bridges. No 2D diagram."),
+                 "and reports water bridges."),
                 ("prolif", "Pro&LIF",
-                 "ProLIF: distance and angle rules, and the only backend that draws "
-                 "the 2D interaction diagram."),
+                 "ProLIF: distance and angle rules, and the only backend that also "
+                 "reports van der Waals contacts."),
                 ("distance", "&Distance-based (bundled)",
                  "Bundled fallback: geometric candidates from distances alone, "
                  "with no angles and no protonation.")):
