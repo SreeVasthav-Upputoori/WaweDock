@@ -151,7 +151,8 @@ to bring the source back for selection and editing.
   Measuring** leaves the mode and **Clear Measurements** removes what was measured.
 - **View > Full Screen** (F11) hides the panels; Escape brings them back.
 - **View > Theme** switches between **Light** and **Dark** (Ctrl+Shift+T toggles).
-- **File > Export Image...** writes the current 3D view to a PNG file.
+- **File > Export Image...** writes the current 3D view to a PNG file at three times
+  screen resolution.
 - Right-click inside the viewer for the display menu of the object under the pointer:
   **Protein Representation** or **Molecular Representation**, **Color Options**,
   **Background Settings**, **Show / Hide Structures**, and **Molecular Operations**,
