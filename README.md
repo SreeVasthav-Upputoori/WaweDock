@@ -132,7 +132,7 @@ Developers can reproduce the box/contact timings with
 The molecular viewer occupies the main workspace, with a compact Project Explorer
 on the left and Docking Setup on the right. Panels can be resized, closed, or
 detached by dragging their title bars. Reopen panels through **Window > Panels**;
-Preparation Report, Properties, Selection & Cleanup, Log and Jobs are
+Preparation Report, Properties, Selection and Cleanup, Log and Jobs are
 available on demand. **Window > Reset Layout** restores this arrangement.
 
 Right-click a molecule directly in the viewer for representation, colour, labels,
@@ -156,7 +156,7 @@ double-click selects the whole protein (including modified amino acids) or all
 waters in the clicked structure. Selection recolours the existing representation
 opaque yellow without adding spheres or changing its size, including on prepared
 read-only overlays. Deselecting restores the original colours. Shift/Ctrl-click
-toggles additional residues. The Selection & Cleanup mode controls lasso and
+toggles additional residues. The Selection and Cleanup mode controls lasso and
 expansion tools. Turning off
 **Show Labels** removes molecular labels, including when nearby-residue display
 is active; measurement labels remain until measurements are cleared.
@@ -369,7 +369,7 @@ RMSD. Export the comparison table to CSV.
 Opening a PDB or mmCIF displays all chains, waters, ligands, ions, hydrogens and alternate
 locations. Cleanup happens only when requested; receptor preparation remains a separate step.
 
-Use the **Selection & Cleanup** panel on the left:
+Use the **Selection and Cleanup** panel on the left:
 
 - Choose atom, residue, chain, or component selection. Components select a hetero residue
   (such as a ligand or ion), or a protein chain.

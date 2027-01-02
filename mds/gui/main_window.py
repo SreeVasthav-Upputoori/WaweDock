@@ -3,7 +3,7 @@
 Layout
 ------
 * Centre ............ 3D viewer (3Dmol.js via QtWebEngine)
-* Left dock ......... Compact Project Explorer; Selection & Cleanup on demand
+* Left dock ......... Compact Project Explorer; Selection and Cleanup on demand
 * Right docks ....... Docking Setup; Properties on demand
 * Bottom docks ...... Preparation Report | Log | Jobs (hidden until requested)
 * Workspaces ........ Prepare | Dock | Results & Analysis (shared viewer)
@@ -405,7 +405,10 @@ class MainWindow(QMainWindow):
         self.jobs_panel = JobsPanel(self.job_runner)
 
         self.dock_project = self._add_dock(self.project_explorer, "Project Explorer", "dockProject", left)
-        self.dock_selection = self._add_dock(self.selection_panel, "Selection & Cleanup", "dockSelection", left)
+        # Named without an ampersand on purpose: when Qt tabifies a dock group it sets the
+        # dock's window title as the tab text, and QTabBar reads "&" as a mnemonic. The panel
+        # then appeared in the default layout as "Selection _Cleanup", with the C underlined.
+        self.dock_selection = self._add_dock(self.selection_panel, "Selection and Cleanup", "dockSelection", left)
         self.dock_docking = self._add_dock(self.docking_panel, "Docking Setup", "dockDocking", right)
         self.health_panel = ProteinHealthPanel(self.controller)
         self.dock_health = self._add_dock(self.health_panel, "Prepare Receptor: Diagnostics", "dockProteinHealth", right)

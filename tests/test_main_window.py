@@ -259,7 +259,7 @@ def test_hidden_docks_do_not_leave_their_tab_names_on_a_full_width_stage(qapp, t
     """Qt keeps a tabified group's tab bar when the docks are hidden in code.
 
     On the Review and PoseLab stages every dock is hidden at once, and the leftover
-    bar painted "Project Explorer" and "Selection & Cleanup" over the panel.
+    bar painted "Project Explorer" and "Selection and Cleanup" over the panel.
     """
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QDockWidget, QTabBar
