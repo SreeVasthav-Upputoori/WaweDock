@@ -9,6 +9,7 @@ Calls made before the page reports ``ready`` are queued and replayed in order.
 from __future__ import annotations
 
 import math
+import re
 
 import base64
 import json
@@ -25,6 +26,16 @@ from mds.render.context_menu import build_context_menu
 
 from mds.core.paths import assets_dir
 
+#: How far past the contact a residue name is written, in angstroms. Far enough to clear the
+#: interaction label at the middle of the same stick, near enough to still read as belonging
+#: to that residue.
+_LABEL_OFFSET = 1.6
+
+#: A residue label as every backend writes it: name, number, optional insertion code,
+#: then the chain. "ASP189:A", "CYX191:A", "LYS25A:A". Anything else is not a residue this
+#: viewer can find, and is left undrawn rather than approximated.
+_RESIDUE_LABEL = re.compile(r"^([A-Za-z][A-Za-z0-9]{0,2}?)(-?\d+)([A-Za-z]?):(\S+)$")
+
 log = logging.getLogger("mds.render")
 
 
@@ -40,6 +51,20 @@ class _Page(QWebEnginePage):
                 log.debug("Bad viewer message: %s", message)
         elif level != QWebEnginePage.JavaScriptConsoleMessageLevel.InfoMessageLevel:
             log.warning("Viewer JS: %s (line %d)", message, line)
+
+
+def _pushed_out(anchor, ends) -> tuple[float, float, float]:
+    """``anchor``, moved away from the ligand along the mean direction of these contacts."""
+    away = [0.0, 0.0, 0.0]
+    for protein, ligand in ends:
+        if ligand is None:
+            continue
+        for i in range(3):
+            away[i] += protein[i] - ligand[i]
+    length = math.dist(away, (0.0, 0.0, 0.0))
+    if length < 1e-6:
+        return tuple(anchor)
+    return tuple(anchor[i] + _LABEL_OFFSET * away[i] / length for i in range(3))
 
 
 class Mol3DViewer(QWebEngineView):
@@ -204,6 +229,39 @@ class Mol3DViewer(QWebEngineView):
 
     def clear_interactions(self) -> None:
         self._call("clearInteractions")
+
+    def show_contact_residues(self, object_name: str, contacts, labelled: bool = True) -> None:
+        """Draw the residues these contacts touch as sticks, and name each one.
+
+        A dashed contact on its own ends in mid-air against a cartoon ribbon: the thing at
+        the far end is the finding, and it was not being drawn. Residues come from the
+        contacts themselves, so exactly the ones in the table are drawn and no others.
+
+        A residue whose label cannot be read as a name, a number and a chain is skipped
+        rather than guessed at, and so is one whose protein end has no position: drawing
+        the wrong residue as sticks reads as evidence.
+        """
+        groups: dict[str, list] = {}
+        for contact in contacts:
+            if contact.protein_xyz is None:
+                continue
+            if _RESIDUE_LABEL.match(contact.residue):
+                groups.setdefault(contact.residue, []).append(
+                    (contact.protein_xyz, contact.ligand_xyz))
+        residues = []
+        for label, ends in groups.items():
+            name, number, icode, chain = _RESIDUE_LABEL.match(label).groups()
+            # Anchored at the mean of this residue's own contact ends, so the name sits on
+            # the part of the residue that is doing something, then pushed a little further
+            # from the ligand: at the contact end itself it lands on top of the interaction
+            # label already written at the middle of the same stick.
+            anchor = [sum(p[i] for p, _l in ends) / len(ends) for i in range(3)]
+            residues.append({"label": label, "chain": chain, "resi": int(number),
+                             "icode": icode, **dict(zip("xyz", _pushed_out(anchor, ends)))})
+        self._call("showContactResidues", object_name, residues, labelled)
+
+    def clear_contact_residues(self) -> None:
+        self._call("clearContactResidues")
 
     def show_cavity(self, cavities) -> None:
         self._call("showCavity", list(cavities))

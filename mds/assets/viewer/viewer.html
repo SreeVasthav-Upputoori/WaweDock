@@ -102,6 +102,7 @@ function finish(name) {
   }
   applyVisibility(name);
   reapplyAround();
+  reapplyContactResidues();
   Object.values(objects).forEach(applyComponentVisibility);
   refreshObjectLabels(name);
   applyReconstructed(o);
@@ -405,6 +406,57 @@ function reapplyAround() {
   emit("measure", Object.keys(res).length + " residues within " + around.cutoff + " Å of " + around.ligand);
 }
 function clearAround() { around = null; Object.keys(objects).forEach(applyStyle); }
+
+// -------- the residues a classified interaction touches
+// The analysis already decided which residues these are and where on them each contact
+// lands; this only draws them. Without it a contact is a dashed line that ends in mid-air
+// against a cartoon ribbon, and the user has to go and select the residue by hand to see
+// what the ligand is touching.
+let contactResidues = null;            // {object, residues, labelled}
+let contactResidueLabels = [];
+
+function showContactResidues(object, residues, labelled = true) {
+  contactResidues = (residues && residues.length)
+    ? {object: object, residues: residues, labelled: labelled} : null;
+  // Repaint every object: the overlay lives on top of the chosen representation, so
+  // taking it off again means putting that representation back first.
+  Object.keys(objects).forEach(applyStyle);
+  viewer.render();
+}
+
+function clearContactResidues() { showContactResidues("", [], false); }
+
+function contactResidueTargets() {
+  const named = objects[contactResidues.object];
+  if (named && named.kind === "protein" && named.visible) return [named];
+  // The receptor was renamed, hidden or replaced since the analysis ran. Falling back to
+  // whatever protein is on screen is the only honest guess, and it is right whenever
+  // there is one, which is the ordinary case.
+  return Object.keys(objects).map(n => objects[n])
+               .filter(o => o.kind === "protein" && o.visible);
+}
+
+function reapplyContactResidues() {
+  contactResidueLabels.forEach(l => { try { viewer.removeLabel(l); } catch (e) {} });
+  contactResidueLabels = [];
+  if (!contactResidues) return;
+  const targets = contactResidueTargets();
+  if (!targets.length) return;
+  targets.forEach(o => contactResidues.residues.forEach(r => {
+    // Selected by chain and residue number rather than by atom index: the analysis runs
+    // on the prepared receptor, which has hydrogens the displayed file may not, so the
+    // indices do not line up. Numbering does.
+    const sel = {model: o.model.getID(), chain: r.chain, resi: r.resi};
+    if (r.icode) sel.icode = r.icode;
+    viewer.addStyle(sel, {stick: {radius: 0.16, colorscheme: "Jmol"}});
+  }));
+  if (!contactResidues.labelled) return;
+  contactResidues.residues.forEach(r => {
+    contactResidueLabels.push(viewer.addLabel(r.label, {
+      position: {x: r.x, y: r.y, z: r.z}, fontSize: 10, fontColor: "#FFFFFF",
+      backgroundColor: "#171717", backgroundOpacity: 0.72, inFront: true}));
+  });
+}
 
 function labelResidues(on) {
   labelsOn = on;
