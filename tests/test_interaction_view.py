@@ -80,6 +80,40 @@ def test_switching_a_kind_off_removes_it_from_the_3d_view(panel):
     assert "VdWContact" in {c.interaction for c in drawn[-1]}
 
 
+def test_the_residues_switch_draws_the_residues_without_touching_the_contacts(panel):
+    """A dashed contact ending in mid-air against a ribbon is the thing this fixes."""
+    residues, contacts = [], []
+    panel.residues_requested.connect(lambda c, labelled: residues.append(c))
+    panel.display_requested.connect(lambda c, labelled: contacts.append(c))
+    _deliver(panel)
+    assert panel.residues.isChecked(), "on by default: the far end is the finding"
+    assert {c.residue for c in residues[-1]} == {"ASP189:A", "TRP215:A", "GLY216:A"}
+
+    panel.residues.setChecked(False)
+    assert residues[-1] == [], "residues off"
+    assert len(contacts[-1]) == 3, "and the dashed contacts stay"
+
+    panel.residues.setChecked(True)
+    assert len(residues[-1]) == 3
+
+
+def test_hiding_a_kind_hides_its_residues_too(panel):
+    residues = []
+    panel.residues_requested.connect(lambda c, labelled: residues.append(c))
+    _deliver(panel)
+    panel.legend._boxes["Hydrophobic"].setChecked(False)
+    assert "TRP215:A" not in {c.residue for c in residues[-1]}, \
+        "a residue drawn for a contact that is no longer shown is a claim with nothing behind it"
+
+
+def test_clearing_the_pose_clears_the_residues(panel):
+    residues = []
+    panel.residues_requested.connect(lambda c, labelled: residues.append(c))
+    _deliver(panel)
+    panel.clear_pose()
+    assert residues[-1] == []
+
+
 def test_the_3d_switch_clears_the_view_without_losing_the_result(panel):
     _deliver(panel)
     panel.show_3d.setChecked(False)

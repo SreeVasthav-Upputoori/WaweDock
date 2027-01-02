@@ -102,6 +102,10 @@ class InteractionsPanel(QWidget):
 
     #: contacts to draw (or ``[]`` to clear), and whether to label them
     display_requested = Signal(list, bool)
+    #: contacts whose residues to draw as sticks (or ``[]`` to clear), and whether to name
+    #: them. Separate from the sticks between atoms: a user often wants the residues on
+    #: screen while the dashed contacts are off, and the reverse.
+    residues_requested = Signal(list, bool)
     #: where to write a PNG of the 3D view, and at how many times screen resolution
     image_requested = Signal(str, int)
 
@@ -129,6 +133,12 @@ class InteractionsPanel(QWidget):
         self.labels.setChecked(True)
         self.labels.setToolTip("Write the interaction type and distance at the middle of each stick.")
         self.labels.toggled.connect(self._refresh_display)
+        self.residues = QCheckBox("Residues")
+        self.residues.setChecked(True)
+        self.residues.setToolTip("Draw the contacting residues as sticks and name them, so a "
+                                 "contact ends on atoms you can see rather than in the middle "
+                                 "of a cartoon ribbon.")
+        self.residues.toggled.connect(self._refresh_display)
 
         self.save_button = QToolButton()
         self.save_button.setText("Save Image")
@@ -173,6 +183,7 @@ class InteractionsPanel(QWidget):
         bar.addWidget(self.analyse_btn)
         bar.addWidget(self.status, 1)
         bar.addWidget(self.show_3d)
+        bar.addWidget(self.residues)
         bar.addWidget(self.labels)
         bar.addWidget(self.save_button)
         layout.addLayout(bar)
@@ -196,6 +207,7 @@ class InteractionsPanel(QWidget):
         self._diagram_stack.setCurrentWidget(self._placeholder)
         self._placeholder.setText("<i>No diagram yet.</i>")
         self.display_requested.emit([], False)
+        self.residues_requested.emit([], False)
 
     def set_pose(self, outcome: LigandOutcome, pose_index: int) -> None:
         self._current = (outcome, pose_index)
@@ -205,6 +217,7 @@ class InteractionsPanel(QWidget):
         self.table.setRowCount(0)
         self.legend.clear()
         self.display_requested.emit([], False)
+        self.residues_requested.emit([], False)
         self._diagram_stack.setCurrentWidget(self._placeholder)
         self._placeholder.setText("<i>No diagram yet. Click Analyse Interactions.</i>")
         self.status.setText(f"Ready to analyse {outcome.name} pose #{outcome.poses[pose_index].rank}.")
@@ -280,7 +293,10 @@ class InteractionsPanel(QWidget):
         return [c for c in self._contacts if c.interaction in enabled]
 
     def _refresh_display(self, *_args) -> None:
-        self.display_requested.emit(self.visible_contacts(), self.labels.isChecked())
+        contacts = self.visible_contacts()
+        self.display_requested.emit(contacts, self.labels.isChecked())
+        self.residues_requested.emit(contacts if self.residues.isChecked() else [],
+                                     self.labels.isChecked())
 
     # ------------------------------------------------------------------ images
     def _save_view(self, scale: int) -> None:

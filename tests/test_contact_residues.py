@@ -207,3 +207,35 @@ def test_a_residue_the_displayed_structure_does_not_have_draws_nothing(viewer):
     viewer.show_contact_residues("3PTB (prepared)", [_contact("PHE999:Z", (0.0, 0.0, 0.0))], True)
     assert wait_until(lambda: _probe(viewer, "JSON.stringify(contactResidues !== null)") is True, 10)
     assert _styled(viewer) == {}, "no residue invented to stand in for the missing one"
+
+
+# ------------------------------------------------------- which object the window draws on
+
+
+@pytest.fixture
+def window(qapp, settings):
+    from mds.gui.main_window import MainWindow
+    widget = MainWindow(settings, use_viewer=False)
+    yield widget
+    widget.close()
+
+
+def test_the_window_draws_on_the_receptor_the_analysis_ran_against(window):
+    """Interactions are classified on the prepared receptor, so that is what to draw on."""
+    window._source_object = "3PTB"
+    assert window._interaction_protein() == "3PTB", "before preparation, the source"
+    window._receptor_objects = ["3PTB (prepared)", "BEN (crystal)"]
+    assert window._interaction_protein() == "3PTB (prepared)"
+
+
+def test_the_panel_asking_for_residues_reaches_the_viewer(window):
+    calls = []
+    window.viewer = type("V", (), {
+        "show_contact_residues": lambda self, name, contacts, labelled: calls.append(
+            ("show", name, len(contacts), labelled)),
+        "clear_contact_residues": lambda self: calls.append(("clear",)),
+    })()
+    window._source_object = "3PTB"
+    window._show_contact_residues([_contact("ASP189:A")], True)
+    window._show_contact_residues([], False)
+    assert calls == [("show", "3PTB", 1, True), ("clear",)]

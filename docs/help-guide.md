@@ -293,6 +293,12 @@ Uses the available chemistry backend to classify candidate interactions such as:
 - pi-stacking;
 - salt bridges.
 
+Each contact is drawn in 3D as a dashed stick between the two atoms responsible,
+and the residue at the far end is drawn as sticks and named, so you can see what
+the ligand is touching. Three switches above the table control this: **Show in
+3D** for the dashed contacts, **Residues** for the contacting residues, and
+**Labels** for the interaction and residue names.
+
 ### Pharmacophore
 
 Displays or compares available ligand interaction features for the selected pose.

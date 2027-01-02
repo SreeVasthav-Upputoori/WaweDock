@@ -254,6 +254,11 @@ cavity measurement.
    | **ProLIF** | distance and angle | no, trusts the prepared receptor | no | Open Babel |
    | **Distance** | distance only | no | no | nothing, bundled |
 
+   In 3D each contact is a dashed stick between the two atoms responsible, and the residues
+   at the far ends are drawn as sticks and named, so a contact lands on atoms you can see
+   rather than in the middle of a cartoon ribbon. Sticks, residues and names switch on and
+   off separately.
+
    The diagram is drawn from the contacts themselves, so every backend produces one and it can
    never disagree with the residue table beside it: the ligand as a flat formula, one labelled
    bubble per contacting residue, and a coloured line from the exact ligand atom the backend

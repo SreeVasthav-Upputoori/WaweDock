@@ -314,6 +314,27 @@ class MainWindow(QMainWindow):
         else:
             self.viewer.clear_interactions()
 
+    def _show_contact_residues(self, contacts: list, labelled: bool) -> None:
+        """Draw the residues those contacts touch, on the receptor they were measured on."""
+        if self.viewer is None:
+            return
+        if contacts:
+            self.viewer.show_contact_residues(self._interaction_protein(), contacts, labelled)
+        else:
+            self.viewer.clear_contact_residues()
+
+    def _interaction_protein(self) -> str:
+        """The viewer object the interactions were classified against.
+
+        The prepared receptor, which is what the analysis ran on, and the source structure
+        only if no preparation has been shown. An empty name leaves the viewer to fall back
+        to whatever protein is on screen.
+        """
+        for name in self._receptor_objects:
+            if name.endswith("(prepared)"):
+                return name
+        return self._source_object
+
     def _save_interaction_image(self, path: str, scale: int) -> None:
         if self.viewer is None:
             return
@@ -744,6 +765,7 @@ class MainWindow(QMainWindow):
         self.results_panel.review_bar.fit_requested.connect(self._fit_pose_review)
         self.poselab_panel.pharmacophore_panel.display_requested.connect(self._show_pharmacophore)
         self.results_panel.interactions_panel.display_requested.connect(self._show_interactions_3d)
+        self.results_panel.interactions_panel.residues_requested.connect(self._show_contact_residues)
         self.results_panel.interactions_panel.image_requested.connect(self._save_interaction_image)
         # PoseLab follows the pose picked on the Interactions screen, so the two
         # screens never disagree about which pose is in the viewer.
